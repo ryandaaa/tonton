@@ -63,7 +63,7 @@ func (a *app) acceptDroppedPaths(paths []string) {
 }
 
 func (a *app) openVideoDialog() {
-	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: a.win, Title: "Open video", Multiple: true})
+	paths, err := mygo.Dialog.Open(a.videoDialogOptions("Open video", false))
 	if err != nil {
 		a.notice = err.Error()
 		return

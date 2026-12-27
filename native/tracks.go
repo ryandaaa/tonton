@@ -109,7 +109,7 @@ func subtitleAt(cues []subtitleCue, pos time.Duration) string {
 }
 
 func (a *app) chooseSubtitle() {
-	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Title: "Choose subtitle file"})
+	paths, err := mygo.Dialog.Open(a.subtitleDialogOptions())
 	if err != nil {
 		a.notice = err.Error()
 		return
@@ -274,7 +274,7 @@ func (a *app) switchAudio() {
 		a.notice = "Wait for the previous media preparation to finish."
 		return
 	}
-	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Title: "Choose custom audio"})
+	paths, err := mygo.Dialog.Open(a.audioDialogOptions())
 	if err != nil {
 		a.notice = err.Error()
 		return

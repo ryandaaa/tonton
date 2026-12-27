@@ -111,11 +111,7 @@ func withinSource(path string, roots, files []string) bool {
 	return newLibrarySources(roots, files).contains(path)
 }
 func videoFile(path string) bool {
-	switch strings.ToLower(filepath.Ext(path)) {
-	case ".mp4", ".mkv", ".webm", ".avi", ".mov", ".m4v", ".ts", ".ogv", ".mpg", ".mpeg", ".m2ts", ".mts", ".vob", ".3gp", ".3g2", ".flv", ".wmv", ".asf", ".mxf", ".divx":
-		return true
-	}
-	return false
+	return hasMediaExtension(path, videoExtensions)
 }
 func validIndexKey(path string) bool {
 	return filepath.IsAbs(path) && cleanLibraryPath(path) == path && videoFile(path)

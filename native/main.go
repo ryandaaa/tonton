@@ -199,23 +199,30 @@ func toggle(v []string, k string) []string {
 	return append(v, k)
 }
 func (a *app) choose(dir bool) {
-	paths, e := mygo.Dialog.Open(mygo.OpenDialogOptions{Directory: dir, Title: "Add videos"})
+	title := "Add videos"
+	if dir {
+		title = "Add folder"
+	}
+	paths, e := mygo.Dialog.Open(a.videoDialogOptions(title, dir))
 	if e != nil {
 		a.notice = e.Error()
 		return
 	}
-	for _, k := range paths {
-		if dir {
-			a.Roots = add(a.Roots, k)
-		} else {
-			a.Files = add(a.Files, k)
-		}
+	if len(paths) == 0 {
+		return
 	}
-	if len(paths) > 0 {
+	valid := a.libraryDialogPaths(paths, dir)
+	if len(valid) == 0 {
+		a.notice = "No supported video or folder."
+		return
+	}
+	_, changed := a.collectOpenPaths(valid)
+	if changed {
 		a.save()
 		a.watchLibrary()
-		a.refresh()
 	}
+	a.notice = ""
+	a.refresh()
 }
 
 var ep = regexp.MustCompile("(?i)\\bS[0-9]{1,2}E[0-9]{1,3}\\b")

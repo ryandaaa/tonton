@@ -20,6 +20,27 @@ Tonton, access Telegram or download any media. Run playback in a disposable
 profile if testing a private development package. A short synthetic clip
 checks the feature, not a long physical performance run.
 
+## Try the private package without replacing the installed version
+
+On Debian 13, close your regular Tonton first. With the runtime dependencies
+already present and the private development package supplied by the owner,
+extract it and use a fresh configuration directory:
+
+```sh
+trial="$(mktemp -d "${TMPDIR:-/tmp}/tonton-trial.XXXXXXXX")"
+mkdir -p "$trial/config" "$trial/cache"
+dpkg-deb -x /path/to/tonton_0.1.6~devNN_amd64.deb "$trial/package"
+XDG_CONFIG_HOME="$trial/config" XDG_CACHE_HOME="$trial/cache" \
+  "$trial/package/usr/bin/tonton"
+```
+
+Replace the example package path with the actual downloaded prerelease path.
+This launches the extracted executable rather than installing or upgrading
+anything. Keep the temporary directory for restart/resume tests; use the same
+command with the same directory on a second launch. Tonton's usual settings
+remain in the regular configuration location. Do not set a fake display or
+null audio driver for the physical run.
+
 ## Linux desktop playback
 
 1. Open a private prerelease package on Debian 13 with distro libmpv2 and

@@ -125,3 +125,26 @@ All four reported zero native decoder/output drops during this seek series. This
 | 16 ms polling | 8.042 | 8.042 | 15.36 | 161.9 | 193 / 193 / 0 |
 
 Both had zero reported decoder/output drops. All delivered frames reached the UI. No measurable CPU or memory improvement is established by this one short software-compositor sample; event-driven delivery is retained for explicit coalesced frame/paused update semantics, not a speculative performance claim.
+
+## C22 native virtual display resolution comparison
+
+[Hosted comparison](https://github.com/ryandaaa/tonton/actions/runs/52071730120) uses the same generated 4K/24fps source, actual fullscreen native Wayland window, software compositor/renderer, null audio, and isolated fresh profiles.
+
+| Virtual display / quality | Rendering raster | Wall s | Media progress s | CPU s | Peak RSS MiB | Rendered / delivered / replaced | Delivered FPS |
+|---|---|---:|---:|---:|---:|---:|---:|
+| 4K / Auto | 1920×1080 | 10.054 | 10.042 | 33.09 | 423.6 | 241 / 30 / 211 | 2.98 |
+| 4K / Full | 3840×2160 | 10.014 | 10.083 | 26.11 | 507.5 | 242 / 132 / 110 | 13.18 |
+| 1080p / Auto | 1920×1080 | 10.066 | 10.083 | 14.88 | 343.5 | 241 / 240 / 2 | 23.84 |
+
+The last counters are independent sampled renderer/UI counters, not an assertion that their sum is exact. All reported native decoder drops were zero; output drops were 0, 2 and 0 respectively. Actual native presentation, not decoder clock alone, is the criterion. The matching 1080p display was near real-time, while neither 4K virtual display mode was. This implicates downstream software presentation/scaling cost under the test environment; it does not establish a physical GPU limitation, or a reason to change the quality default.
+
+## C22 allocator retention diagnostic
+
+[Hosted diagnostic](https://github.com/ryandaaa/tonton/actions/runs/52071730133), 24 actual decoder reopens per profile, logged RSS before and after genuine teardown, developer-only Go collection, and developer-only glibc trim. Values below are MiB.
+
+| Mode | Baseline | Peak | After normal stop + Go GC | After glibc trim | Released by trim |
+|---|---:|---:|---:|---:|---:|
+| Reopen only | 148.4 | 259.3 | 222.8 | 129.2 | 93.5 |
+| Reopen + resize | 148.5 | 273.8 | 224.1 | 133.6 | 90.6 |
+
+Both trim calls returned success. This is evidence of allocator-retained free pages, not an unconditional absence of leaks. The diagnostic is build-tagged; normal production operation does not call malloc_trim or force Go GC.

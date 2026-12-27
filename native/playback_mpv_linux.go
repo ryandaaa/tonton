@@ -960,11 +960,7 @@ func (p *mpvPlayer) AddExternalSubtitle(path string) bool {
 	return p.queueAction(mpvAction{description: "Add subtitles", args: []string{"sub-add", abs, "select"}})
 }
 func allowedExternalAudio(path string) bool {
-	switch strings.ToLower(filepath.Ext(path)) {
-	case ".wav", ".mp3", ".flac", ".aac", ".m4a", ".ogg", ".opus", ".ac3", ".eac3", ".dts", ".ape", ".aiff", ".aif", ".mka", ".mkv", ".webm", ".mp4", ".mov", ".wma":
-		return true
-	}
-	return false
+	return hasMediaExtension(path, externalAudioExtensions)
 }
 func (p *mpvPlayer) OriginalAudio() bool {
 	// Resolve after any submitted attachment and embedded selection.
