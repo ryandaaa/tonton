@@ -496,6 +496,10 @@ func (p *mpvPlayer) controlLoop(path string, wakeID uintptr, remote bool) {
 		mpvWakeRegistry.Delete(wakeID)
 		<-p.renderDone // render context must be freed before the mpv core.
 		a.terminate(h)
+		// No render worker can publish again after renderDone. Release the
+		// mailbox's owned frame storage even if another closure temporarily
+		// retains the already retired player.
+		p.releaseRetiredFrames()
 		close(p.done)
 	}()
 	var seq uint64
@@ -1048,6 +1052,21 @@ func (p *mpvPlayer) recycleFrame(frame *image.RGBA) {
 	defer p.frameMu.Unlock()
 	p.recycleFrameLocked(frame)
 }
+
+func (p *mpvPlayer) releaseRetiredFrames() {
+	p.frameMu.Lock()
+	p.latest, p.displayed = nil, nil
+	p.freeFrames = nil
+	p.freeFrameBytes = 0
+	p.frameMu.Unlock()
+}
+
+// UI-thread ownership, just as Surface and Bitmap.Update. Do not destroy
+// the Bitmap itself: a previously built scene may still have its own
+// reference while the next native frame is being drawn.
+func (p *mpvPlayer) RetireSurface() {
+	p.bitmap = nil
+}
 func surfaceSize(w, h float32) (int, int) { return surfaceSizeQuality(w, h, videoQualityAuto) }
 func surfaceSizeQuality(w, h float32, quality int) (int, int) {
 	maxW, maxH := 1920, 1080
@@ -1089,6 +1108,9 @@ func (p *mpvPlayer) SetSurfaceHidden(hidden bool) {
 	}
 }
 func (p *mpvPlayer) Surface(c *ui.Context, w, h float32) ui.Element {
+	if p.closing.Load() {
+		return ui.Row(c).Absolute().Left(0).Top(0).Size(w, h).Background(ui.Hex("#000000"))
+	}
 	wi, hi := surfaceSizeQuality(w*c.Zoom(), h*c.Zoom(), int(p.quality.Load()))
 	target := uint64(wi)<<32 | uint64(hi)
 	if p.target.Swap(target) != target {
@@ -1111,8 +1133,10 @@ func (p *mpvPlayer) Surface(c *ui.Context, w, h float32) ui.Element {
 			p.bitmap.Update(frame)
 		}
 		p.frameMu.Lock()
-		p.recycleFrameLocked(p.displayed)
-		p.displayed = frame
+		if !p.closing.Load() {
+			p.recycleFrameLocked(p.displayed)
+			p.displayed = frame
+		}
 		p.frameMu.Unlock()
 	}
 	if p.Playing() && p.frameNotifier.Load() == nil {

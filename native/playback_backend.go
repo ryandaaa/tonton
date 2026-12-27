@@ -76,6 +76,11 @@ type surfaceVisibilityPlayer interface{ SetSurfaceHidden(bool) }
 // coalesced redraw only when pixels change instead of polling at 60Hz.
 type frameNoticePlayer interface{ SetFrameNotifier(func()) }
 
+// Called by the UI owner after closing the old decoder. The displayed
+// element may still retain its own ImageSource for the current paint, but
+// the retired player no longer needs to retain a second bitmap reference.
+type retiredSurfacePlayer interface{ RetireSurface() }
+
 func (a *app) setSurfaceHidden(hidden bool) {
 	if p, ok := a.p.(surfaceVisibilityPlayer); ok {
 		p.SetSurfaceHidden(hidden)

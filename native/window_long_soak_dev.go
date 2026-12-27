@@ -5,11 +5,42 @@ package main
 import (
 	"fmt"
 	"os"
+	"runtime"
+	"runtime/debug"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
 )
+
+// Samples current process memory and Go heap separately from the high-water
+// RSS. smaps_rollup is read only in this isolated benchmark, never in the
+// app's normal runtime. Missing platform fields are reported as -1.
+func nativeMemoryField(path, key string) int64 {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return -1
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) >= 2 && fields[0] == key {
+			n, err := strconv.ParseInt(fields[1], 10, 64)
+			if err == nil {
+				return n
+			}
+		}
+	}
+	return -1
+}
+func logNativeMemory(label string, elapsed time.Duration, reopens int, peak int64) {
+	var m runtime.MemStats
+	runtime.ReadMemStats(&m)
+	const kib = 1024
+	fmt.Printf("NATIVE_MEMORY phase=%s elapsed=%v reopens=%d current_RSS_kib=%d peak_RSS_kib=%d PSS_kib=%d PSS_Anon_kib=%d private_dirty_kib=%d Go_HeapAlloc_kib=%d Go_HeapInuse_kib=%d Go_HeapSys_kib=%d Go_HeapReleased_kib=%d Go_StackInuse_kib=%d Go_Sys_kib=%d Go_HeapObjects=%d Go_NumGC=%d goroutines=%d threads=%d\n",
+		label, elapsed.Round(time.Second), reopens, smokeRSS(), peak, nativeMemoryField("/proc/self/smaps_rollup", "Pss:"), nativeMemoryField("/proc/self/smaps_rollup", "Pss_Anon:"), nativeMemoryField("/proc/self/smaps_rollup", "Private_Dirty:"),
+		m.HeapAlloc/kib, m.HeapInuse/kib, m.HeapSys/kib, m.HeapReleased/kib, m.StackInuse/kib, m.Sys/kib, m.HeapObjects, m.NumGC, runtime.NumGoroutine(), nativeMemoryField("/proc/self/status", "Threads:"))
+}
 
 // Dev-only actual window soak in an isolated software compositor. Use the
 // same colored-frame marker convention as headless matrix tests. Every
@@ -37,6 +68,7 @@ func (a *app) startWindowLongSoak() {
 	dropReportingComplete := true
 	var requestedTrack int64
 	var requestedFullscreen bool
+	memoryDiagnostic := os.Getenv("TONTON_NATIVE_MEMORY_DIAG") == "1"
 	fail := func(reason string) {
 		fmt.Fprintf(os.Stderr, "NATIVE_SOAK_FAIL %s elapsed=%v seeks=%d reopens=%d switches=%d\n", reason, time.Since(begin), seeks, reopens, switches)
 		a.win.Close()
@@ -87,6 +119,9 @@ func (a *app) startWindowLongSoak() {
 		peak = max(peak, smokeRSS())
 		if time.Now().After(nextLog) {
 			fmt.Printf("NATIVE_SOAK elapsed=%v seeks=%d reopens=%d switches=%d fullscreen=%d peak_RSS_kib=%d max_decoder_output_drops=%d\n", time.Since(begin).Round(time.Second), seeks, reopens, switches, fullscreenChanges, peak, maxDrops)
+			if memoryDiagnostic {
+				logNativeMemory("running", time.Since(begin), reopens, peak)
+			}
 			nextLog = time.Now().Add(time.Minute)
 		}
 		if phase == 0 {
@@ -95,8 +130,35 @@ func (a *app) startWindowLongSoak() {
 					fail("insufficient actual completed stress cycles")
 					return
 				}
-				fmt.Printf("NATIVE_SOAK_OK wall=%v seeks=%d reopens=%d switches=%d fullscreen=%d peak_RSS_kib=%d max_decoder_output_drops=%d drop_reporting_complete=%v\n", time.Since(begin), seeks, reopens, switches, fullscreenChanges, peak, maxDrops, dropReportingComplete)
-				a.win.Close()
+				wall := time.Since(begin)
+				finish := func() {
+					fmt.Printf("NATIVE_SOAK_OK wall=%v seeks=%d reopens=%d switches=%d fullscreen=%d peak_RSS_kib=%d max_decoder_output_drops=%d drop_reporting_complete=%v\n", wall, seeks, reopens, switches, fullscreenChanges, peak, maxDrops, dropReportingComplete)
+					a.win.Close()
+				}
+				if !memoryDiagnostic {
+					finish()
+					return
+				}
+				logNativeMemory("before_stop", wall, reopens, peak)
+				closed := p.ClosedDone()
+				a.stop()
+				a.win.Invalidate()
+				go func() {
+					select {
+					case <-closed:
+					case <-time.After(5 * time.Second):
+						mygo.RunOnMain(func() { fail("final memory teardown timed out") })
+						return
+					}
+					// Observe retained memory before and after explicit Go
+					// collection, only after normal playback has ended.
+					time.Sleep(2 * time.Second)
+					logNativeMemory("after_stop_before_gc", time.Since(begin), reopens, peak)
+					debug.FreeOSMemory()
+					time.Sleep(time.Second)
+					logNativeMemory("after_stop_go_gc", time.Since(begin), reopens, peak)
+					mygo.RunOnMain(finish)
+				}()
 				return
 			}
 			if a.loaded && p.Ready() && a.win.IsVisible() {
@@ -104,6 +166,9 @@ func (a *app) startWindowLongSoak() {
 					select {
 					case <-oldClosed:
 						oldClosed = nil
+						if memoryDiagnostic {
+							logNativeMemory("retired_reopen", time.Since(begin), reopens, peak)
+						}
 					default:
 						if time.Since(phaseAt) > 5*time.Second {
 							fail("retired decoder teardown timed out")

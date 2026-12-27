@@ -391,6 +391,9 @@ func (a *app) stop() {
 		a.recordPlaybackProgress(a.now, a.p.Position().Seconds(), a.p.Ended())
 	}
 	a.p.Close()
+	if retired, ok := a.p.(retiredSurfacePlayer); ok {
+		retired.RetireSurface()
+	}
 	a.releaseMediaTemp(a.p)
 	a.p = nil
 	a.desktopMediaChanged()

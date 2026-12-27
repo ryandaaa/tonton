@@ -39,6 +39,7 @@ jobs:
           TONTON_DEV_VERSION: 0.1.6~dev-native-soak
           TONTON_NATIVE_SMOKE_BUILD: '1'
           TONTON_NATIVE_LONG_SOAK_MINUTES: '30'
+          TONTON_NATIVE_MEMORY_DIAG: '1'
         run: |
           sh packaging/debian.sh
           sh packaging/smoke-wayland.sh "dist/tonton_${TONTON_DEV_VERSION}_amd64.deb"
