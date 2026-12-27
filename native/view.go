@@ -586,6 +586,10 @@ func (s screen) overlay(t, w, h float32) {
 				s.playbackDiagnosticMenu()
 			case "Playback tools":
 				s.transportMenu()
+			case "Video view":
+				s.videoViewMenu()
+			case "Video aspect":
+				s.videoAspectMenu()
 			case "Chapters":
 				s.chapterMenu()
 			case "Loop range":

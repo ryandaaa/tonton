@@ -39,7 +39,9 @@ func (p *systemPlayer) Surface(c *ui.Context, w, h float32) ui.Element {
 type mediaTrack struct {
 	ID                           int64
 	Kind, Title, Language, Codec string
-	Selected, External           bool
+	Layout                       string
+	Channels                     int
+	Selected, External, Forced   bool
 }
 
 type advancedControls interface {

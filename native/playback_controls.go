@@ -111,6 +111,25 @@ func trackName(tr mediaTrack) string {
 	if tr.Codec != "" {
 		parts = append(parts, strings.ToUpper(tr.Codec))
 	}
+	if tr.Kind == "audio" && tr.Channels > 0 {
+		layout := tr.Layout
+		if strings.HasPrefix(strings.ToLower(layout), "unknown") {
+			layout = ""
+		}
+		if layout == "mono" || (layout == "" && tr.Channels == 1) {
+			layout = "Mono"
+		}
+		if layout == "stereo" {
+			layout = "Stereo"
+		}
+		if layout == "" {
+			layout = fmt.Sprintf("%dch", tr.Channels)
+		}
+		parts = append(parts, layout)
+	}
+	if tr.Kind == "sub" && tr.Forced {
+		parts = append(parts, "Forced")
+	}
 	if len(parts) == 0 {
 		parts = append(parts, "Track "+strconv.FormatInt(tr.ID, 10))
 	}
@@ -154,12 +173,22 @@ func (s screen) trackMenu(kind string) {
 		a.opened = false
 	})
 	found := false
+	counts := map[string]int{}
+	for _, tr := range p.Tracks() {
+		if tr.Kind == kind {
+			counts[trackName(tr)]++
+		}
+	}
 	for _, tr := range p.Tracks() {
 		if tr.Kind != kind {
 			continue
 		}
 		found = true
-		s.trackRow(strconv.FormatInt(tr.ID, 10), trackName(tr), tr.Selected, func() {
+		label := trackName(tr)
+		if counts[label] > 1 {
+			label += "  #" + strconv.FormatInt(tr.ID, 10)
+		}
+		s.trackRow(strconv.FormatInt(tr.ID, 10), label, tr.Selected, func() {
 			if !p.SelectTrack(kind, tr.ID) {
 				a.notice = "Track is unavailable."
 			} else {
@@ -235,6 +264,13 @@ func (s screen) playbackDiagnosticMenu() {
 	row("Engine", d.Engine)
 	row("Renderer", d.Renderer)
 	row("Decoder", d.Hardware)
+	w, h := a.p.Size()
+	if w > 0 && h > 0 {
+		row("Source", fmt.Sprintf("%d × %d", w, h))
+	}
+	if out, ok := a.p.(audioOutputControls); ok && out.AudioOutputDriver() != "" {
+		row("Audio driver", out.AudioOutputDriver())
+	}
 	count := func(v int64) string {
 		if v < 0 {
 			return "Not reported"

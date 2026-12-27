@@ -233,6 +233,8 @@ func mpvRegisterWake(ch chan struct{}) (uintptr, uintptr) {
 }
 
 type mpvSnapshot struct {
+	videoView                                                     videoViewState
+	sourceRotation                                                int
 	audioOutput                                                   audioOutputSnapshot
 	pos, dur                                                      time.Duration
 	width, height                                                 int
@@ -243,7 +245,9 @@ type mpvSnapshot struct {
 	loopRange                                                     playbackLoop
 	audioDelay, subtitleDelay, subtitleFontSize, subtitlePosition float64
 	subtitleEncoding, subtitleOverride, hwdecCurrent              string
-	decoderDrops, outputDrops                                     int64
+	// Populated only by opt-in synthetic subtitle decoding tests.
+	testSubtitleText          string
+	decoderDrops, outputDrops int64
 }
 type mpvAction struct {
 	coalesce, description string
@@ -315,7 +319,7 @@ func openAdvancedPlaybackDriver(path string, remote bool, hardware, testDriver s
 	if hardware == "Off" || os.Getenv("TONTON_MPV_NULL_AUDIO") == "1" {
 		hwdec = "no"
 	}
-	options := [][2]string{{"config", "no"}, {"profile", "fast"}, {"load-scripts", "no"}, {"ytdl", "no"}, {"input-default-bindings", "no"}, {"input-vo-keyboard", "no"}, {"osc", "no"}, {"terminal", "no"}, {"vo", "libmpv"}, {"idle", "yes"}, {"keep-open", "no"}, {"pause", "yes"}, {"audio-display", "no"}, {"autoload-files", "no"}, {"sub-auto", "no"}, {"audio-file-auto", "no"}, {"hwdec", hwdec}, {"network-timeout", "15"}, {"load-unsafe-playlists", "no"}}
+	options := [][2]string{{"config", "no"}, {"profile", "fast"}, {"video-rotate", "no"}, {"load-scripts", "no"}, {"ytdl", "no"}, {"input-default-bindings", "no"}, {"input-vo-keyboard", "no"}, {"osc", "no"}, {"terminal", "no"}, {"vo", "libmpv"}, {"idle", "yes"}, {"keep-open", "no"}, {"pause", "yes"}, {"audio-display", "no"}, {"autoload-files", "no"}, {"sub-auto", "no"}, {"audio-file-auto", "no"}, {"hwdec", hwdec}, {"network-timeout", "15"}, {"load-unsafe-playlists", "no"}}
 	allow := "file,crypto,data"
 	if remote {
 		allow = "http,https,tcp,tls,crypto,data"
@@ -524,12 +528,20 @@ func (p *mpvPlayer) controlLoop(path string, wakeID uintptr, remote bool) {
 	// Keep auto-copy decode on both renderers until real GPU/Wayland
 	// device interop is certified. The offscreen EGL context does not
 	// have the window system's native display required by direct decode.
+	if p.rendererKind == "gl" {
+		// GL's native rotation path is supported. The Debian libmpv SW
+		// renderer asserts on some rotated frame crops, so software keeps
+		// this native option disabled and uses a decoded video filter.
+		send(mpvAction{description: "Video metadata rotation", args: []string{"set", "video-rotate", "0"}})
+	}
 	send(mpvAction{description: "Open video", args: []string{"loadfile", path, "replace"}})
 	publish()
 	ticker := time.NewTicker(40 * time.Millisecond)
 	defer ticker.Stop()
 	nextTracks := time.Time{}
 	nextAudioOutputs := time.Time{}
+	inspectSubtitleText := os.Getenv("TONTON_MPV_TEST_SUB_TEXT") == "1"
+	orientationRead := false
 	for {
 		select {
 		case <-p.stop:
@@ -574,8 +586,15 @@ func (p *mpvPlayer) controlLoop(path string, wakeID uintptr, remote bool) {
 					state.notice = desc + " ready."
 				} else if desc == "Audio output" {
 					state.notice = "Audio output requested."
+				} else if p.rendererKind == "sw" && strings.HasPrefix(desc, "Video rotation ") {
+					if n, err := strconv.Atoi(strings.TrimPrefix(desc, "Video rotation ")); err == nil {
+						state.videoView.Rotation = n
+					}
 				}
 				nextTracks = time.Time{}
+				if strings.HasPrefix(desc, "Video ") {
+					p.requestRedraw()
+				}
 				if desc == "Audio output" {
 					nextAudioOutputs = time.Time{}
 				}
@@ -617,6 +636,22 @@ func (p *mpvPlayer) controlLoop(path string, wakeID uintptr, remote bool) {
 			state.dur = seconds(a.num(h, "duration"))
 			state.width = int(a.integer(h, "video-params/w"))
 			state.height = int(a.integer(h, "video-params/h"))
+			if !orientationRead && state.width > 0 && state.height > 0 {
+				orientationRead = true
+				angle := int(a.integer(h, "video-params/rotate"))
+				if angle == 0 {
+					angle = int(a.integer(h, "current-tracks/video/demux-rotation"))
+				}
+				angle = (angle%360 + 360) % 360
+				if angle%90 == 0 {
+					state.sourceRotation = angle
+					if p.rendererKind == "sw" && angle != 0 {
+						send(mpvAction{coalesce: "video-rotation", description: "Video metadata rotation", args: []string{"vf", "set", swRotationFilter(angle)}})
+					}
+				} else if p.rendererKind == "sw" {
+					state.notice = "Unusual source rotation is unavailable in software mode."
+				}
+			}
 			if a.flag(h, "eof-reached") {
 				state.ended = true
 			}
@@ -627,11 +662,19 @@ func (p *mpvPlayer) controlLoop(path string, wakeID uintptr, remote bool) {
 			if time.Now().After(nextTracks) {
 				state.tracks = readMPVTracks(a, h)
 				state.loopRange = readMPVLoop(a, h)
+				v := readVideoView(a, h)
+				if p.rendererKind == "sw" {
+					v.Rotation = state.videoView.Rotation
+				}
+				state.videoView = v
 				state.audioDelay = a.num(h, "audio-delay")
 				state.subtitleDelay = a.num(h, "sub-delay")
 				state.subtitleFontSize = a.num(h, "sub-font-size")
 				state.subtitlePosition = a.num(h, "sub-pos")
 				state.subtitleEncoding = mpvLabel(a.str(h, "sub-codepage"))
+				if inspectSubtitleText {
+					state.testSubtitleText = a.str(h, "sub-text")
+				}
 				state.subtitleOverride = mpvLabel(a.str(h, "sub-ass-override"))
 				state.hwdecCurrent = mpvLabel(a.str(h, "hwdec-current"))
 				state.decoderDrops = a.optionalCounter(h, "decoder-frame-drop-count")
@@ -655,7 +698,18 @@ func readMPVTracks(a *mpvAPI, h uintptr) []mediaTrack {
 		if id <= 0 {
 			continue
 		}
-		tracks = append(tracks, mediaTrack{ID: id, Kind: kind, Title: mpvLabel(a.str(h, prefix+"title")), Language: mpvLabel(a.str(h, prefix+"lang")), Codec: mpvLabel(a.str(h, prefix+"codec")), Selected: a.flag(h, prefix+"selected"), External: a.flag(h, prefix+"external")})
+		track := mediaTrack{ID: id, Kind: kind, Title: mpvLabel(a.str(h, prefix+"title")), Language: mpvLabel(a.str(h, prefix+"lang")), Codec: mpvLabel(a.str(h, prefix+"codec")), Selected: a.flag(h, prefix+"selected"), External: a.flag(h, prefix+"external"), Forced: a.flag(h, prefix+"forced")}
+		if kind == "audio" {
+			track.Channels = int(a.integer(h, prefix+"demux-channel-count"))
+			if track.Channels == 0 {
+				track.Channels = int(a.integer(h, prefix+"audio-channels"))
+			}
+			if track.Channels < 0 || track.Channels > 32 {
+				track.Channels = 0
+			}
+			track.Layout = mpvLabel(a.str(h, prefix+"demux-channels"))
+		}
+		tracks = append(tracks, track)
 	}
 	return tracks
 }
