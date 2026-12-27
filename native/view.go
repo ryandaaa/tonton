@@ -85,6 +85,7 @@ func (a *app) detail(k string) {
 	a.show = true
 }
 func (a *app) view(c *ui.Context) {
+	a.pollStateWrites(c)
 	a.pollCompatibility(c)
 	w, h := c.Size()
 	z := a.Zoom
@@ -167,6 +168,9 @@ func (a *app) view(c *ui.Context) {
 					}
 				})
 			})
+			if a.stateWarning != "" {
+				ui.Text(c, a.stateWarning).Label("Library settings warning").Font("Onest").FontSize(13).TextColor(s.mut).MaxLines(4)
+			}
 			if a.notice != "" {
 				ui.Row(c).AlignItems(ui.Center).Children(func() {
 					s.txt(a.notice, 13).Grow(1)
@@ -214,7 +218,7 @@ func (s screen) cover(k string, w, h float32, big bool) {
 	}
 	zoom := 1 + .035*s.motionValue(b, "over", b.Hovered(), 170)
 	b.Children(func() {
-		if src := s.art(k); src != nil {
+		if src := s.artVariant(k, big && max(w, h) > 600); src != nil {
 			ui.Image(c, src).Absolute().Top(0).Left(0).Size(w, h).Fit(ui.Cover).Scale(zoom, zoom)
 		}
 		if big {
@@ -347,25 +351,21 @@ func (s screen) content() {
 
 			if !tv && a.folder == "" {
 				s.txt(a.page, 25)
-				seen := map[string]bool{}
 				for _, k := range ids {
 					v := filepath.Dir(k)
-
-					if !seen[v] {
-						seen[v] = true
-						ui.Row(c.Key(v)).Gap(20).AlignItems(ui.Center).Children(func() {
-							s.cover(k, 184, 96, false)
-							s.btn(filepath.Base(v), func() {
-								a.folder = v
-							})
+					ui.Row(c.Key(v)).Gap(20).AlignItems(ui.Center).Children(func() {
+						s.cover(k, 184, 96, false)
+						s.btn(filepath.Base(v), func() {
+							a.folder = v
+							a.offset = 0
 						})
-					}
+					})
 				}
 				if len(ids) > 0 {
 					return
 				}
 			} else {
-				s.btn("Back to "+a.page, func() { a.series = ""; a.folder = "" })
+				s.btn("Back to "+a.page, func() { a.series = ""; a.folder = ""; a.offset = 0 })
 				if !tv {
 					// The query result is immutable while cached; sort
 					// only this visible page just as before.
@@ -470,8 +470,8 @@ func (s screen) details(w float32) {
 			s.icon("Playlists", func() { x, _ := c.Size(); a.popup("Add to playlist", k, x-280, 240) })
 		})
 		n := 0
-		for _, other := range a.paths {
-			if k == other || filepath.Dir(other) != filepath.Dir(k) {
+		for _, other := range a.folderSiblings(k) {
+			if k == other {
 				continue
 			}
 			if n == 0 {

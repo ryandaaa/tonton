@@ -346,10 +346,22 @@ func recoverTemporaryMedia(dir string, now time.Time) int {
 	return count
 }
 
-func (a *app) releaseMediaTemp() {
-	if a.tempLease != nil {
-		a.tempLease.release()
-		a.tempLease = nil
+func (a *app) releaseMediaTemp(p playbackPlayer) {
+	lease := a.tempLease
+	a.tempLease, a.temp = nil, ""
+	if lease == nil {
+		return
 	}
-	a.temp = ""
+	if closing, ok := p.(asynchronousClosePlayer); ok {
+		done := closing.ClosedDone()
+		select {
+		case <-done:
+		default:
+			// No UI state is captured: the retired decoder owns its lease
+			// until actual native completion, even if Close timed out.
+			go func() { <-done; lease.release() }()
+			return
+		}
+	}
+	lease.release()
 }

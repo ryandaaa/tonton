@@ -137,3 +137,40 @@ func TestMediaTempRefusesRootSymlinkAndSwappedOutput(t *testing.T) {
 		t.Fatal("unrelated link deleted", e)
 	}
 }
+
+type deferredClosedPlayer struct {
+	playbackPlayer
+	done chan struct{}
+}
+
+func (p *deferredClosedPlayer) ClosedDone() <-chan struct{} { return p.done }
+
+func TestMediaTempRetainedUntilDecoderClosed(t *testing.T) {
+	dir := t.TempDir()
+	lease, err := createMediaTemp(dir, "video.webm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(lease.path, []byte("owned output"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	p := &deferredClosedPlayer{done: make(chan struct{})}
+	a := &app{temp: lease.path}
+	a.tempLease = lease
+	a.releaseMediaTemp(p)
+	if a.tempLease != nil || a.temp != "" {
+		t.Fatal("UI kept retired lease")
+	}
+	if !lease.validOutput() {
+		t.Fatal("lease released before decoder finished")
+	}
+	close(p.done)
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, e := os.Stat(lease.path); os.IsNotExist(e) {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("retired lease was not released")
+}

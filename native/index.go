@@ -22,6 +22,8 @@ const (
 	maxLibraryText             = 32 << 10
 )
 
+const libraryIndexReadWarning = "The library index could not be read. A new scan will rebuild it."
+
 type fileStamp struct {
 	Size, Modified int64
 	Mode           uint32
@@ -427,7 +429,10 @@ func (a *app) loadIndex() {
 	sources := newLibrarySources(a.Roots, a.Files)
 	index, e := readIndex(a.dir, sources)
 	if e != nil {
-		a.notice = "The library index could not be read. A new scan will rebuild it."
+		a.libraryScan.indexNeedsRewrite = true
+		if a.notice == "" {
+			a.notice = libraryIndexReadWarning
+		}
 	}
 	a.libraryScan.sources = sources
 	a.libraryScan.snapshot = index

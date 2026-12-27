@@ -155,9 +155,10 @@ type libraryViewKey struct {
 	limit                               int
 }
 type libraryViewCache struct {
-	valid bool
-	key   libraryViewKey
-	ids   []string
+	valid       bool
+	key         libraryViewKey
+	ids         []string
+	folderIndex *folderSiblingIndex
 }
 
 func (a *app) visibleLibraryIDs() []string {
@@ -205,7 +206,7 @@ func (a *app) visibleLibraryIDs() []string {
 					continue
 				}
 			}
-			if a.page == "Folders" && a.folder != "" && filepath.Dir(k) != a.folder {
+			if a.page == "Folders" && a.folder != "" && !sourcePathEqual(filepath.Dir(k), a.folder) {
 				continue
 			}
 		}
@@ -231,8 +232,47 @@ func (a *app) visibleLibraryIDs() []string {
 			}
 		}
 	}
+	if a.page == "Folders" && a.folder == "" && a.query == "" {
+		seen := make(map[string]bool)
+		groups := ids[:0]
+		for _, k := range ids {
+			d := pathMapKey(filepath.Dir(k))
+			if !seen[d] {
+				seen[d] = true
+				groups = append(groups, k)
+			}
+		}
+		ids = groups
+	}
 	if cacheable {
-		a.libraryView = libraryViewCache{true, key, ids}
+		a.libraryView.valid, a.libraryView.key, a.libraryView.ids = true, key, ids
 	}
 	return ids
+}
+
+// Keep seven per directory: after excluding the selected item, a detail
+// panel can still show up to six without walking the whole library each frame.
+type folderSiblingIndex struct {
+	revision uint64
+	count    int
+	siblings map[string][]string
+}
+
+func (a *app) folderSiblings(k string) []string {
+	index := a.libraryView.folderIndex
+	count := len(a.paths)
+	cacheable := a.dir != ""
+	if index == nil || !cacheable || index.revision != a.libraryScan.revision || index.count != count {
+		index = &folderSiblingIndex{revision: a.libraryScan.revision, count: count, siblings: make(map[string][]string)}
+		for _, other := range a.paths {
+			folder := pathMapKey(filepath.Dir(other))
+			if len(index.siblings[folder]) < 7 {
+				index.siblings[folder] = append(index.siblings[folder], other)
+			}
+		}
+		if cacheable {
+			a.libraryView.folderIndex = index
+		}
+	}
+	return index.siblings[pathMapKey(filepath.Dir(k))]
 }

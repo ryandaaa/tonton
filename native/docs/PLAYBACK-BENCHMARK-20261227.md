@@ -1,0 +1,103 @@
+# Software playback comparison — Debian 13.7 cloud
+
+Independent test-only checkout. Runtime packages extracted for tests, no user media,
+no GPU or physical audio device. Original testsrc2 patterns and silent AAC.
+
+## Runtime provenance
+
+- Debian archive Trixie signed InRelease copied from the verified APT staging
+  directory, then independently verified with Debian archive keyring
+  using `sqv --cleartext`. Three signatures accepted.
+- The uncompressed amd64 Packages index SHA-256
+  `2efd6103f013081f8118f4c9f228739bc97bff2e4e1de496f80458c7e72a24ac`
+  matches the signed release entry. The extraction helper verified
+  every downloaded package's length and SHA-256 against this index before
+  extracting into workspace only.
+- VLC/libVLC 3.0.24-0+deb13u1, Debian development provenance reported by
+  VLC binary as 3.0.24 Vetinari. We used software decoder and RV32 video
+  memory callback output, with dummy audio, no plugin cache. Some unrelated
+  optional VLC plugins have unresolved dependencies; required MP4/H.264/AAC
+  decoder, swscale and vmem modules loaded.
+- Tonton source copied from root working integration on Dec 27 11:23 WIB
+  into a separate test checkout; engine optimization continued afterwards.
+  It uses installed GStreamer for System and verified local
+  libmpv for Advanced via LD_LIBRARY_PATH, with null audio on Advanced.
+
+## Fixture identity
+
+Both fixtures are 30-second 24fps H.264/AAC MP4 with original FFmpeg testsrc2
+video, stereo silence, a large center patch red/green/blue changing every
+2 seconds. FFmpeg fixed 2-thread ultrafast encoding, 48-frame GOP.
+
+- `fixtures/720p.mp4`, 1280×720:
+  SHA-256 `26a88ae25569ec9d6cb6a3d2d9136a0dc91ad2bd0cd121c7bc9764988b99a55a`.
+- `fixtures/1080p.mp4`, 1920×1080:
+  SHA-256 `1ed1a1db24dca8f485abe5354ed9bf27c0cc2079e868db051ca343ae419a4133`.
+
+## Measurement boundary
+
+The independent first-frame test waits until the actual decoded visible
+center patch is red. Playing seek measurement uses alternating large jumps
+(10.5s → 18.5s → 2.5s → repeat), a unique marker color after each seek,
+and checks reported position within -250 to +1250 ms of requested
+position (as playback intentionally continues; the upper bound stays inside
+the same 2-second marker interval). The actual observed position delta is
+recorded. Resume requires clock >= requested position +300ms. All twenty
+cycles must finish, with four-second seek and three-second resume timeout.
+
+This observation window is not a claim of seek precision. The separate
+earlier strict gate used ±250ms and target sequence 2.5 → 10.5 → 18.5.
+VLC and Advanced passed 20/20 there. GStreamer System failed the strict
+playing gate because reported clock had already advanced beyond the
+narrow observation window, though earlier separate paused actual-marker
+soak passed 20/20. The strict failure is retained, not erased. The initial VLC paused-seek experiment did not deliver a fresh displayed marker; see the clarification below.
+
+The native callback returns an opaque monotonic picture ID, samples actual
+RV32 pixels on unlock, and only counts a marker on corresponding display
+callback. It bounds retained picture tokens. This avoids position-only
+false passes and avoids reading overwritten video buffers. Tonton runs
+actual MyGo headless app UI at 800×560, samples rendered screenshot pixels.
+VLC does not include desktop chrome or GPU renderer and its callback does
+not rasterize a separate app UI. Therefore process CPU/RSS/latency numbers
+are an informative engine-path reference, NOT an apples-to-apples desktop
+VLC speed, battery, graphics, surround or smoothness comparison.
+
+To reproduce with the current source and installed Debian 13 runtime dependencies, run `benchmarks/run-compare.sh /path/to/results` from `native/`. It builds a fresh test executable, generates the silent fixtures if absent, and runs each engine separately. Fresh process per case, sequential cases,
+but cloud CPU shared with independent root work.
+
+## Results (first complete observation-gate run)
+
+All six 20-cycle cells completed (120 total). Process CPU includes native
+threads; RSS includes language runtime and decoded/rendering surfaces.
+The cloud reported nine CPUs (AMD EPYC 7763); no /dev/dri or /dev/snd.
+
+| Source | Path | First picture ms | Seek median/p95/max ms | Cycle wall s | CPU s | RSS before/peak/after MiB | Max observed clock delta ms |
+|---|---|---:|---:|---:|---:|---:|---:|
+| 720p | VLC memory callback | 972 | 95 / 193 / 530 | 11.88 | 17.33 | 16.4 / 127.2 / 43.4 | 6 |
+| 720p | System GStreamer | 1930 | 378 / 671 / 917 | 10.94 | 29.20 | 18.9 / 95.3 / 68.9 | 471 |
+| 720p | Advanced libmpv snapshot | 987 | 134 / 181 / 347 | 8.30 | 17.98 | 19.1 / 140.3 / 139.3 | 83 |
+| 1080p | VLC memory callback | 517 | 328 / 666 / 671 | 16.08 | 28.77 | 20.8 / 210.6 / 58.7 | 162 |
+| 1080p | System GStreamer | 1600 | 912 / 1442 / 1676 | 24.63 | 63.57 | 19.0 / 141.3 / 88.3 | 1194 |
+| 1080p | Advanced libmpv snapshot | 901 | 209 / 472 / 807 | 9.64 | 23.09 | 18.9 / 186.3 / 186.2 | 333 |
+
+Advanced native decoder/output drop counters were both zero in these two
+runs; rendered/UI-replaced frame counters were 189/15 at 720p and 201/30
+at 1080p. Those replacement counters are not decoder drops or proof of
+perceived smoothness. VLC memory-output callback counted 268 and 311
+displayed frames respectively, not directly comparable to Tonton app
+UI frames. Baseline strict run showed much larger variability (Advanced
+p50 410ms versus 134ms here), so use this single series to establish
+capability and test coverage, not stable relative speed. RSS after close
+does not establish a leak or absence of a leak: native/Go/Python allocators
+can retain previously allocated memory.
+
+### Paused-seek clarification
+
+Initial VLC memory-callback experiments issued pause and seek immediately;
+two attempts did not display a new marker at the reported paused target.
+A final **single-cycle** probe waited for libVLC's actual Paused state
+before issuing the seek (at 10.5s): it passed with new displayed marker
+in 94.6ms, clock delta 0ms. This indicates that the original failure was
+likely a pause/seek command-order race in this harness, not a demonstrated
+general VLC limitation. A complete twenty-cycle paused comparison was
+not run. The six-cell 120/120 series above is playing-mode only.

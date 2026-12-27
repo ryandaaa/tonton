@@ -279,3 +279,77 @@ func renderAdvancedScreenshot(t *testing.T, tt *ui.Tester, path string) {
 		t.Fatal(e)
 	}
 }
+
+func TestAdvancedHiddenAndResize(t *testing.T) {
+	advancedTest(t)
+	d := t.TempDir()
+	path := matrixFixture(t, d, matrixCases[0], "320x180", 18)
+	a, tt, _ := matrixOpen(t, d, path)
+	p := a.p.(*mpvPlayer)
+	before := p.Position()
+	// No UI frames are built during this interval: playback remains active
+	// but the backend should stop the expensive visible-pixel rendering.
+	time.Sleep(1500 * time.Millisecond)
+	if (p.rendererKind == "sw" && p.hiddenSkipped.Load() == 0) || p.Position() < before+700*time.Millisecond {
+		t.Fatalf("hidden playback: %v, skips %d", p.Position()-before, p.hiddenSkipped.Load())
+	}
+	previous := p.frameCount.Load()
+	tt.SetSize(1117, 701)
+	waitAdvanced(t, a, tt, "visible frame after hidden resize", func() bool { return p.frameCount.Load() > previous })
+	target := p.target.Load()
+	w, h := int(target>>32), int(target&0xffffffff)
+	if w%16 != 0 || w > 1920 || h > 1080 || p.staleSurface.Load() {
+		t.Fatalf("bad resumed render size %dx%d", w, h)
+	}
+	a.p.Pause()
+	a.p.Seek(5250 * time.Millisecond)
+	t.Cleanup(func() {
+		if t.Failed() {
+			t.Logf("resize diagnostics: %+v, actual marker %d, target %x, stale %v", p.Diagnostics(), matrixMarker(tt), p.target.Load(), p.staleSurface.Load())
+			if dir := os.Getenv("TONTON_ENGINE_SCREEN"); dir != "" {
+				renderAdvancedScreenshot(t, tt, filepath.Join(dir, "failed-resize.png"))
+				p.frameMu.Lock()
+				frame := p.displayed
+				p.frameMu.Unlock()
+				if frame != nil {
+					f, e := os.Create(filepath.Join(dir, "failed-resize-raw.png"))
+					if e == nil {
+						_ = png.Encode(f, frame)
+						_ = f.Close()
+					}
+				}
+			}
+		}
+	})
+	waitAdvanced(t, a, tt, "actual marker after resize", func() bool { return a.p.Position() > 5*time.Second && matrixMarker(tt) == 2 })
+	a.stop()
+	select {
+	case <-p.done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("renderer did not close")
+	}
+}
+func TestAdvancedRepeatedLifecycle(t *testing.T) {
+	advancedTest(t)
+	d := t.TempDir()
+	path := matrixFixture(t, d, matrixCases[0], "320x180", 8)
+	a := newApp(d)
+	a.items[path] = identify(path)
+	for i := 0; i < 6; i++ {
+		a.play(path)
+		if a.p == nil {
+			t.Fatal(a.notice)
+		}
+		p := a.p.(*mpvPlayer)
+		// A fresh tester mirrors a native invalidation after opening a file.
+		tt := ui.NewTester(a.view, 800+i*23, 560+i*13)
+		waitAdvanced(t, a, tt, "first frame after repeated open", func() bool { return a.loaded && p.Ready() && matrixMarker(tt) >= 0 })
+		tt.SetSize(820+i*23, 580+i*13)
+		a.stop()
+		select {
+		case <-p.done:
+		case <-time.After(3 * time.Second):
+			t.Fatal("decoder leaked after repeated close", i)
+		}
+	}
+}

@@ -245,4 +245,5 @@ func (s screen) playbackDiagnosticMenu() {
 	row("Output drops", count(d.OutputDrops))
 	row("Rendered frames", strconv.FormatUint(d.Rendered, 10))
 	row("Replaced UI frames", strconv.FormatUint(d.UIReplaced, 10))
+	row("Hidden frames skipped", strconv.FormatUint(d.HiddenSkipped, 10))
 }

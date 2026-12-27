@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"embed"
-	"encoding/json"
 	"fmt"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -34,6 +33,7 @@ type film struct {
 	Stamp         int64
 }
 type state struct {
+	Version                            int `json:"Version,omitempty"`
 	Roots, Files, Saved, Recent, Names []string
 	Lists                              map[string][]string
 	Pos                                map[string]float64
@@ -48,6 +48,7 @@ type state struct {
 	Volume, Rate                       float64
 }
 type app struct {
+	appStatePersistence
 	recoveryState
 	filter, retry, temp, pending  string
 	trackCancel                   context.CancelFunc
@@ -68,7 +69,7 @@ type app struct {
 	dir, page, query, notice, chosen, menu, subject, draft, collection, folder, series, now string
 	items                                                                                   map[string]film
 	paths, queue                                                                            []string
-	images                                                                                  map[string]ui.ImageSource
+	thumbnails                                                                              thumbnailCache
 	win                                                                                     *mygo.Window
 	p                                                                                       playbackPlayer
 	seek                                                                                    float64
@@ -79,50 +80,13 @@ type app struct {
 }
 
 func newApp(dir string) *app {
-	a := &app{dir: dir, page: "Home", items: map[string]film{}, images: map[string]ui.ImageSource{}, state: state{Volume: .75, Rate: 1, Lists: map[string][]string{}, Pos: map[string]float64{}, When: map[string]int64{}}}
-	if dir != "" {
-		b, e := os.ReadFile(filepath.Join(dir, "library.json"))
-		if e == nil && json.Unmarshal(b, &a.state) != nil {
-			panic("Cannot read library.json. Original file retained.")
-		}
-	}
-	if a.ThemeMode != "System" && a.ThemeMode != "Light" && a.ThemeMode != "Dark" {
-		a.ThemeMode = "Dark"
-		if a.Light {
-			a.ThemeMode = "Light"
-		}
-	}
-	if a.Zoom != 0 && (a.Zoom < .75 || a.Zoom > 2) {
-		a.Zoom = 0
-	}
-	if a.HardwareDecode != "Off" {
-		a.HardwareDecode = "Auto"
-	}
-	if a.PlaybackBackend != "Advanced" {
-		a.PlaybackBackend = "System"
-	}
-	a.SubStyle = normalizedSubtitleAppearance(a.SubStyle)
+	a := &app{dir: dir, page: "Home", items: map[string]film{}}
+	a.loadPersistentState()
 	a.loadIndex()
 	if len(a.Names) > 0 {
 		a.collection = a.Names[0]
 	}
 	return a
-}
-func (a *app) save() {
-	if a.dir == "" {
-		return
-	}
-	b, e := json.Marshal(a.state)
-	if e == nil {
-		path := filepath.Join(a.dir, "library.json")
-		e = os.WriteFile(path+".tmp", b, 0600)
-		if e == nil {
-			e = os.Rename(path+".tmp", path)
-		}
-	}
-	if e != nil {
-		a.notice = e.Error()
-	}
 }
 func main() {
 	register()
@@ -149,6 +113,7 @@ func main() {
 		}
 	}
 	mygo.App.WhenReady(func() {
+		a.thumbnails.worker = newThumbnailWorker(a, nil, nil)
 		a.win = mygo.NewWindow(mygo.WindowOptions{Title: "tonton", Width: 1340, Height: 860, MinWidth: 780, MinHeight: 560, Content: ui.View(a.view)})
 		a.win.OnLeaveFullScreen(func() { a.full = false })
 		a.theme()
@@ -171,8 +136,11 @@ func main() {
 	}
 	a.watchPending = false
 	a.closeLibraryWorker()
+	a.stateShuttingDown = true
 	a.stop()
-	a.save()
+	if !a.finishStateWrites() {
+		fmt.Fprintln(os.Stderr, "tonton: library settings:", a.stateWarning)
+	}
 }
 func (a *app) theme() {
 	if a.win == nil {
@@ -260,30 +228,6 @@ func cmpStamp(x, y film) int {
 		return 1
 	}
 	return 0
-}
-func (a *app) art(k string) ui.ImageSource {
-	if src, ok := a.images[k]; ok {
-		return src
-	}
-	if len(a.images) > 60 {
-		clear(a.images)
-	}
-	var src ui.ImageSource
-	art := a.items[k].Art
-	cacheArt := cacheArtPath(a.dir, art)
-	allowed := a.dir == "" || allowedFilmArt(a.dir, k, art)
-	if cacheArt {
-		if st, e := os.Lstat(filepath.Join(a.dir, "art")); e != nil || !st.IsDir() || st.Mode()&os.ModeSymlink != 0 {
-			allowed = false
-		}
-	}
-	if allowed && (!a.libraryPathUnavailable(k) || cacheArt) {
-		if b, e := readLibraryFile(art, maxPosterBytes); e == nil && validPosterData(b) {
-			src, _ = ui.DecodeImage(b)
-		}
-	}
-	a.images[k] = src
-	return src
 }
 func (a *app) play(k string) { a.openVideo(k, k) }
 func (a *app) openVideo(k, path string) bool {
@@ -382,7 +326,7 @@ func (a *app) stop() {
 		}
 	}
 	a.p.Close()
-	a.releaseMediaTemp()
+	a.releaseMediaTemp(a.p)
 	a.p = nil
 	a.save()
 	if a.watchPending {

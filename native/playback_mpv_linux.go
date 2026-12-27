@@ -38,6 +38,7 @@ type mpvAPI struct {
 	errorString    func(int32) *byte
 	waitEvent      func(uintptr, float64) *mpvEvent
 	setWake        func(uintptr, uintptr, uintptr)
+	requestLog     func(uintptr, string) int32
 	renderCreate   func(*uintptr, uintptr, *mpvRenderParam) int32
 	renderUpdate   func(uintptr) uint64
 	render         func(uintptr, *mpvRenderParam) int32
@@ -96,7 +97,7 @@ func loadMPV() (*mpvAPI, error) {
 			{"mpv_create", &a.create}, {"mpv_initialize", &a.initialize}, {"mpv_terminate_destroy", &a.terminate},
 			{"mpv_set_option_string", &a.option}, {"mpv_command_async", &a.command}, {"mpv_get_property", &a.property},
 			{"mpv_get_property_string", &a.stringProperty}, {"mpv_free", &a.free}, {"mpv_error_string", &a.errorString},
-			{"mpv_wait_event", &a.waitEvent}, {"mpv_set_wakeup_callback", &a.setWake},
+			{"mpv_wait_event", &a.waitEvent}, {"mpv_set_wakeup_callback", &a.setWake}, {"mpv_request_log_messages", &a.requestLog},
 			{"mpv_render_context_create", &a.renderCreate}, {"mpv_render_context_update", &a.renderUpdate},
 			{"mpv_render_context_render", &a.render}, {"mpv_render_context_set_update_callback", &a.renderWake},
 			{"mpv_render_context_free", &a.renderFree}, {"mpv_client_api_version", &a.apiVersion},
@@ -262,6 +263,12 @@ type mpvPlayer struct {
 	frameCount                                                     atomic.Uint64
 	originalAudio                                                  atomic.Int64
 	uiReplaced                                                     atomic.Uint64
+	rendererDescription                                            string
+	rendererKind                                                   string
+	renderFailure                                                  atomic.Pointer[string]
+	lastSurfaceAt                                                  atomic.Int64
+	staleSurface                                                   atomic.Bool
+	hiddenSkipped                                                  atomic.Uint64
 }
 
 func openAdvancedPlayback(path string, remote bool, hardware string) (playbackPlayer, error) {
@@ -297,10 +304,14 @@ func openAdvancedPlayback(path string, remote bool, hardware string) (playbackPl
 	if hardware == "Off" || os.Getenv("TONTON_MPV_NULL_AUDIO") == "1" {
 		hwdec = "no"
 	}
-	options := [][2]string{{"config", "no"}, {"load-scripts", "no"}, {"ytdl", "no"}, {"input-default-bindings", "no"}, {"input-vo-keyboard", "no"}, {"osc", "no"}, {"terminal", "no"}, {"vo", "libmpv"}, {"idle", "yes"}, {"keep-open", "no"}, {"pause", "yes"}, {"audio-display", "no"}, {"sub-auto", "no"}, {"audio-file-auto", "no"}, {"hwdec", hwdec}, {"network-timeout", "15"}, {"load-unsafe-playlists", "no"}}
+	options := [][2]string{{"config", "no"}, {"profile", "fast"}, {"load-scripts", "no"}, {"ytdl", "no"}, {"input-default-bindings", "no"}, {"input-vo-keyboard", "no"}, {"osc", "no"}, {"terminal", "no"}, {"vo", "libmpv"}, {"idle", "yes"}, {"keep-open", "no"}, {"pause", "yes"}, {"audio-display", "no"}, {"autoload-files", "no"}, {"sub-auto", "no"}, {"audio-file-auto", "no"}, {"hwdec", hwdec}, {"network-timeout", "15"}, {"load-unsafe-playlists", "no"}}
 	allow := "file,crypto,data"
 	if remote {
 		allow = "http,https,tcp,tls,crypto,data"
+	} else {
+		// A local file may be a mislabeled playlist or reference movie.
+		// libmpv's normal safe-playlist mode still allows HTTP/file entries.
+		options = append(options, [2]string{"access-references", "no"})
 	}
 	options = append(options, [2]string{"demuxer-lavf-o", `protocol_whitelist="` + allow + `"`})
 	// Null output is explicitly a test facility, never the normal setting.
@@ -315,25 +326,26 @@ func openAdvancedPlayback(path string, remote bool, hardware string) (playbackPl
 	if e := a.err(a.initialize(h)); e != nil {
 		return nil, e
 	}
-	apiType := []byte{'s', 'w', 0}
-	params := []mpvRenderParam{{kind: mpvRenderAPI, data: unsafe.Pointer(&apiType[0])}, {}}
-	var renderer uintptr
-	err = a.err(a.renderCreate(&renderer, h, &params[0]))
-	runtime.KeepAlive(apiType)
-	runtime.KeepAlive(params)
-	if err != nil {
-		return nil, err
+	if level := os.Getenv("TONTON_MPV_DEBUG"); level != "" {
+		_ = a.requestLog(h, level)
 	}
-	p := &mpvPlayer{api: a, handle: h, renderer: renderer, stop: make(chan struct{}), done: make(chan struct{}), renderDone: make(chan struct{}), commandWake: make(chan struct{}, 1), renderSignal: make(chan struct{}, 1), eventSignal: make(chan struct{}, 1)}
+	p := &mpvPlayer{api: a, handle: h, stop: make(chan struct{}), done: make(chan struct{}), renderDone: make(chan struct{}), commandWake: make(chan struct{}, 1), renderSignal: make(chan struct{}, 1), eventSignal: make(chan struct{}, 1)}
 	p.target.Store(uint64(640)<<32 | 360)
 	p.wantedPause.Store(true)
 	p.snapshot.Store(&mpvSnapshot{})
-	cb, renderID := mpvRegisterWake(p.renderSignal)
-	a.renderWake(renderer, cb, renderID)
+	mode := os.Getenv("TONTON_MPV_RENDERER")
+	if mode != "gl" && mode != "sw" {
+		mode = "auto"
+	}
+	init := make(chan error, 1)
+	go p.renderLoop(mode, init)
+	if err = <-init; err != nil {
+		<-p.renderDone
+		return nil, err
+	}
 	cb, eventID := mpvRegisterWake(p.eventSignal)
 	a.setWake(h, cb, eventID)
 	failed = false
-	go p.renderLoop(renderID)
 	go p.controlLoop(path, eventID, remote)
 	return p, nil
 }
@@ -428,6 +440,7 @@ func (p *mpvPlayer) SetVolume(volume float64) {
 		p.set("volume", decimal(100*max(0, min(volume, 1))), "Volume")
 	}
 }
+func (p *mpvPlayer) ClosedDone() <-chan struct{} { return p.done }
 func (p *mpvPlayer) Close() {
 	p.closeOnce.Do(func() { p.closing.Store(true); close(p.stop) })
 	// Bound the time the UI may wait even on a wedged network source.
@@ -480,6 +493,9 @@ func (p *mpvPlayer) controlLoop(path string, wakeID uintptr, remote bool) {
 		}
 		outstanding[seq] = action.description
 	}
+	// Keep auto-copy decode on both renderers until real GPU/Wayland
+	// device interop is certified. The offscreen EGL context does not
+	// have the window system's native display required by direct decode.
 	send(mpvAction{description: "Open video", args: []string{"loadfile", path, "replace"}})
 	publish()
 	ticker := time.NewTicker(40 * time.Millisecond)
@@ -504,6 +520,14 @@ func (p *mpvPlayer) controlLoop(path string, wakeID uintptr, remote bool) {
 				break
 			}
 			switch ev.id {
+			case 2: // MPV_EVENT_LOG_MESSAGE; explicitly opt-in for local diagnosis.
+				if os.Getenv("TONTON_MPV_DEBUG") != "" && ev.data != nil {
+					m := (*struct {
+						prefix, level, text *byte
+						severity            int32
+					})(ev.data)
+					fmt.Fprintf(os.Stderr, "mpv[%s/%s] %s", mpvCString(m.prefix, 80), mpvCString(m.level, 40), mpvCString(m.text, 2048))
+				}
 			case mpvShutdown:
 				state.ended = true
 				publish()
@@ -541,6 +565,9 @@ func (p *mpvPlayer) controlLoop(path string, wakeID uintptr, remote bool) {
 			case mpvPlaybackRestart:
 				nextTracks = time.Time{}
 			}
+		}
+		if e := p.renderFailure.Load(); e != nil && state.err == "" {
+			state.err = *e
 		}
 		if state.err == "" && !p.frameReady.Load() && time.Since(started) > openingLimit {
 			state.err = "mpv: no decoded video frame before opening timeout"
@@ -596,7 +623,7 @@ func (p *mpvPlayer) Diagnostics() playbackDiagnostics {
 	} else if hw == "" {
 		hw = "Not reported"
 	}
-	return playbackDiagnostics{Engine: "libmpv", Renderer: "Software surface", Hardware: hw, DecodedDrops: state.decoderDrops, OutputDrops: state.outputDrops, Rendered: p.frameCount.Load(), UIReplaced: p.uiReplaced.Load()}
+	return playbackDiagnostics{Engine: "libmpv", Renderer: p.rendererDescription, Hardware: hw, DecodedDrops: state.decoderDrops, OutputDrops: state.outputDrops, Rendered: p.frameCount.Load(), UIReplaced: p.uiReplaced.Load(), HiddenSkipped: p.hiddenSkipped.Load()}
 }
 func (p *mpvPlayer) LastNotice() string { return p.state().notice }
 func (p *mpvPlayer) SelectTrack(kind string, id int64) bool {
@@ -711,18 +738,59 @@ func (p *mpvPlayer) SubtitleAppearance(v subtitleAppearance) bool {
 	return true
 }
 
-func (p *mpvPlayer) renderLoop(wakeID uintptr) {
+func (p *mpvPlayer) renderLoop(mode string, init chan<- error) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	a, ctx := p.api, p.renderer
+	defer close(p.renderDone)
+	a := p.api
+	var gl *offscreenGL
+	var ctx uintptr
+	if shouldTryOpenGL(mode) {
+		var e error
+		gl, e = newOffscreenGL(mode == "gl")
+		if e == nil {
+			ctx, e = gl.createMPVRenderer(a, p.handle)
+			if e != nil {
+				gl.Close()
+				gl = nil
+			}
+		}
+		if e != nil && mode == "gl" {
+			init <- e
+			return
+		}
+	}
+	if gl == nil {
+		// libmpv SW renderer works on a headless Debian system without EGL.
+		apiType := []byte{'s', 'w', 0}
+		params := []mpvRenderParam{{kind: mpvRenderAPI, data: unsafe.Pointer(&apiType[0])}, {}}
+		e := a.err(a.renderCreate(&ctx, p.handle, &params[0]))
+		runtime.KeepAlive(apiType)
+		runtime.KeepAlive(params)
+		if e != nil {
+			init <- e
+			return
+		}
+		p.rendererKind, p.rendererDescription = "sw", "Software surface"
+	} else {
+		p.rendererKind, p.rendererDescription = "gl", "OpenGL readback: "+gl.description
+	}
+	p.renderer = ctx
+	cb, wakeID := mpvRegisterWake(p.renderSignal)
+	a.renderWake(ctx, cb, wakeID)
 	defer func() {
 		a.renderWake(ctx, 0, 0)
 		mpvWakeRegistry.Delete(wakeID)
 		a.renderFree(ctx)
-		close(p.renderDone)
+		if gl != nil {
+			gl.Close()
+		}
 	}()
-	var scratch []byte
+	init <- nil
+
+	var swapRow []byte
 	var oldTarget uint64
+	var failures int
 	rgb := []byte{'r', 'g', 'b', '0', 0}
 	for {
 		select {
@@ -738,44 +806,84 @@ func (p *mpvPlayer) renderLoop(wakeID uintptr) {
 		flags := a.renderUpdate(ctx)
 		target := p.target.Load()
 		resized := target != oldTarget
-		if flags&1 == 0 && (!resized || !p.frameReady.Load()) {
+		stale := p.staleSurface.Load()
+		if flags&1 == 0 && ((!resized && !stale) || !p.frameReady.Load()) {
+			continue
+		}
+		last := p.lastSurfaceAt.Load()
+		if gl == nil && p.Playing() && p.frameReady.Load() && last > 0 && time.Since(time.Unix(0, last)) > 750*time.Millisecond {
+			// No view has consumed a frame recently (for example a minimized
+			// window). Maintain decoder timing without rendering into pixels.
+			if flags&1 != 0 {
+				skip := int32(1)
+				params := []mpvRenderParam{{kind: 13, data: unsafe.Pointer(&skip)}, {}}
+				if a.render(ctx, &params[0]) >= 0 {
+					p.hiddenSkipped.Add(1)
+				}
+				runtime.KeepAlive(skip)
+				runtime.KeepAlive(params)
+			}
+			p.staleSurface.Store(true)
 			continue
 		}
 		w, h := int(target>>32), int(target&0xffffffff)
 		if w < 2 || h < 2 {
 			continue
 		}
-		// libmpv requires 64-byte row and base alignment for efficient SIMD.
-		// The unused byte in rgb0 is undefined; make every published pixel opaque.
-		stride := uintptr((w*4 + 63) &^ 63)
-		size := int(stride) * h
-		if cap(scratch) < size+63 {
-			scratch = make([]byte, size+63)
+		// Width is rounded to sixteen pixels; the aligned contiguous RGBA
+		// allocation is borrowed directly by MyGo's bitmap. No frame-sized
+		// staging copy is required for the CPU renderer.
+		frame := p.frameBuffer(w, h)
+		stride := uintptr(frame.Stride)
+		var renderErr error
+		if gl != nil {
+			renderErr = gl.readFrame(a, ctx, w, h, frame.Pix)
+			// GL reads framebuffer rows from bottom to top. Flip in place
+			// using just one row of temporary storage.
+			if renderErr == nil {
+				if cap(swapRow) < frame.Stride {
+					swapRow = make([]byte, frame.Stride)
+				}
+				rowSize := frame.Stride
+				swapRow = swapRow[:rowSize]
+				for y := 0; y < h/2; y++ {
+					top := frame.Pix[y*rowSize : (y+1)*rowSize]
+					bottom := frame.Pix[(h-1-y)*rowSize : (h-y)*rowSize]
+					copy(swapRow, top)
+					copy(top, bottom)
+					copy(bottom, swapRow)
+				}
+			}
+		} else {
+			sz := [2]int32{int32(w), int32(h)}
+			params := []mpvRenderParam{
+				{kind: mpvRenderSize, data: unsafe.Pointer(&sz[0])},
+				{kind: mpvRenderFormat, data: unsafe.Pointer(&rgb[0])},
+				{kind: mpvRenderStride, data: unsafe.Pointer(&stride)},
+				{kind: mpvRenderPointer, data: unsafe.Pointer(&frame.Pix[0])}, {},
+			}
+			renderErr = a.err(a.render(ctx, &params[0]))
+			runtime.KeepAlive(rgb)
+			runtime.KeepAlive(params)
 		}
-		scratch = scratch[:size+63]
-		offset := int((-uintptr(unsafe.Pointer(&scratch[0]))) & 63)
-		aligned := scratch[offset : offset+size]
-		sz := [2]int32{int32(w), int32(h)}
-		params := []mpvRenderParam{{kind: mpvRenderSize, data: unsafe.Pointer(&sz[0])}, {kind: mpvRenderFormat, data: unsafe.Pointer(&rgb[0])}, {kind: mpvRenderStride, data: unsafe.Pointer(&stride)}, {kind: mpvRenderPointer, data: unsafe.Pointer(&aligned[0])}, {}}
-		code := a.render(ctx, &params[0])
-		runtime.KeepAlive(aligned)
-		runtime.KeepAlive(rgb)
-		runtime.KeepAlive(params)
-		if code < 0 {
+		runtime.KeepAlive(frame)
+		if renderErr != nil {
+			p.recycleFrame(frame)
+			failures++
+			if failures >= 3 {
+				message := "Video renderer failed: " + renderErr.Error()
+				p.renderFailure.Store(&message)
+			}
 			continue
 		}
+		failures = 0
 		oldTarget = target
-		frame := p.frameBuffer(w, h)
-		for y := 0; y < h; y++ {
-			row := frame.Pix[y*frame.Stride : y*frame.Stride+w*4]
-			copy(row, aligned[y*int(stride):y*int(stride)+w*4])
-			for i := 3; i < len(row); i += 4 {
-				row[i] = 255
-			}
+		p.staleSurface.Store(false)
+		// rgb0's final channel is undefined; always publish opaque RGBA.
+		for i := 3; i < len(frame.Pix); i += 4 {
+			frame.Pix[i] = 255
 		}
 		p.frameMu.Lock()
-		// The mailbox holds only the newest pending frame. The frame
-		// currently borrowed by the UI bitmap is never recycled here.
 		if p.latest != nil {
 			p.uiReplaced.Add(1)
 			if len(p.freeFrames) < 3 {
@@ -798,7 +906,20 @@ func (p *mpvPlayer) frameBuffer(w, h int) *image.RGBA {
 			return f
 		}
 	}
-	return image.NewRGBA(image.Rect(0, 0, w, h))
+	size := w * h * 4
+	raw := make([]byte, size+63)
+	offset := int((-uintptr(unsafe.Pointer(&raw[0]))) & 63)
+	return &image.RGBA{Pix: raw[offset : offset+size], Stride: w * 4, Rect: image.Rect(0, 0, w, h)}
+}
+func (p *mpvPlayer) recycleFrame(frame *image.RGBA) {
+	if frame == nil {
+		return
+	}
+	p.frameMu.Lock()
+	defer p.frameMu.Unlock()
+	if len(p.freeFrames) < 3 {
+		p.freeFrames = append(p.freeFrames, frame)
+	}
 }
 func surfaceSize(w, h float32) (int, int) {
 	wi, hi := max(2, int(w)), max(2, int(h))
@@ -807,12 +928,14 @@ func surfaceSize(w, h float32) (int, int) {
 		wi = max(2, int(float64(wi)*scale))
 		hi = max(2, int(float64(hi)*scale))
 	}
+	wi = min(1920, max(16, (wi+15)&^15))
 	return wi, hi
 }
 func (p *mpvPlayer) Surface(c *ui.Context, w, h float32) ui.Element {
+	p.lastSurfaceAt.Store(time.Now().UnixNano())
 	wi, hi := surfaceSize(w*c.Zoom(), h*c.Zoom())
 	target := uint64(wi)<<32 | uint64(hi)
-	if p.target.Swap(target) != target {
+	if p.target.Swap(target) != target || p.staleSurface.Load() {
 		select {
 		case p.renderSignal <- struct{}{}:
 		default:
@@ -837,8 +960,6 @@ func (p *mpvPlayer) Surface(c *ui.Context, w, h float32) ui.Element {
 	}
 	if p.Playing() {
 		c.After(16 * time.Millisecond)
-	} else {
-		c.After(60 * time.Millisecond)
 	}
 	if p.bitmap == nil {
 		return ui.Row(c).Absolute().Left(0).Top(0).Size(w, h).Background(ui.Hex("#000000"))

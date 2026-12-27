@@ -54,11 +54,15 @@ type advancedControls interface {
 	LastNotice() string
 }
 type playbackDiagnostics struct {
-	Engine, Renderer, Hardware string
-	DecodedDrops, OutputDrops  int64
-	Rendered, UIReplaced       uint64
+	Engine, Renderer, Hardware          string
+	DecodedDrops, OutputDrops           int64
+	Rendered, UIReplaced, HiddenSkipped uint64
 }
 type diagnosticPlayer interface{ Diagnostics() playbackDiagnostics }
+
+// Backends with asynchronously owned native teardown expose completion.
+// A temporary conversion must stay leased until the decoder releases it.
+type asynchronousClosePlayer interface{ ClosedDone() <-chan struct{} }
 type subtitleAppearance struct {
 	Size, Position              int
 	Color, Background, Encoding string

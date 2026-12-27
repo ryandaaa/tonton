@@ -56,7 +56,7 @@ jobs:
         working-directory: /
         run: |
           apt-get -o Acquire::Retries=2 update
-          apt-get install -y --no-install-recommends ca-certificates git gcc libc6-dev pkg-config ffmpeg libmpv2 libgtk-3-0t64 libepoxy0 libharfbuzz0b libx11-6 libxkbcommon0 libfontconfig1 libgl1 libegl1 libasound2t64 libpulse0
+          apt-get install -y --no-install-recommends ca-certificates git gcc libc6-dev pkg-config ffmpeg libmpv2 libgtk-3-0t64 libepoxy0 libharfbuzz0b libx11-6 libxkbcommon0 libfontconfig1 libgl1 libegl1 libgl1-mesa-dri libasound2t64 libpulse0
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
@@ -72,9 +72,20 @@ jobs:
           TONTON_MPV_NULL_AUDIO: '1'
           MEDIA_MATRIX: '1'
           MEDIA_SOAK: '1'
+          MEDIA_HIGHRES: '1'
           MPV_TEST: '1'
         run: |
-          go test -mod=readonly -count=1 -v -timeout 12m -run '^TestPlaybackMatrix|TestAdvanced|TestSubtitle' .
+          go test -mod=readonly -count=1 -v -timeout 12m -run '^TestPlaybackMatrix|TestPlaybackHighResolution|TestAdvanced|TestSubtitle' .
+      - name: Software EGL render, subtitle, resize and teardown
+        env:
+          CGO_ENABLED: '0'
+          MPV_TEST: '1'
+          TONTON_MPV_RENDERER: gl
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          TONTON_BACKEND: mpv
+          TONTON_MPV_NULL_AUDIO: '1'
+          MEDIA_MATRIX: '1'
+        run: go test -mod=readonly -count=1 -v -timeout 8m -run '^TestAdvanced(Styled|Hidden|Repeated)|^TestPlaybackMatrix$' .
       - name: Race for native libmpv lifecycle
         env:
           MPV_TEST: '1'

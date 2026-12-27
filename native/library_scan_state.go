@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
 )
 
 // Main-thread state; each scan owns an immutable input and never mutates the
@@ -23,6 +22,7 @@ type libraryScanState struct {
 	snapshot                      libraryIndex
 	unavailable                   []string
 	unavailableSet                map[string]bool
+	indexNeedsRewrite             bool
 	previewing                    bool
 	previewCount                  int
 	previewRoots                  map[string]libraryRootRecord
@@ -47,13 +47,10 @@ func (a *app) publishLibraryIndex(index libraryIndex) {
 		a.items = maps.Clone(index.Items)
 	}
 	a.paths = slices.Clone(index.Paths)
-	if a.images == nil {
-		a.images = map[string]ui.ImageSource{}
-	}
 	for k, f := range oldItems {
 		if next, ok := a.items[k]; !ok || f.Art != next.Art || f.Stamp != next.Stamp ||
 			a.libraryScan.snapshot.Signatures[k] != index.Signatures[k] {
-			delete(a.images, k)
+			a.thumbnails.invalidate(k)
 		}
 	}
 	a.libraryScan.revision++
@@ -64,6 +61,12 @@ func (a *app) refreshLibrary(retryIncomplete bool) {
 	ls := &a.libraryScan
 	if ls.closed {
 		return
+	}
+	if retryIncomplete {
+		a.thumbnails.retryMissing()
+		if a.thumbnails.worker != nil {
+			a.thumbnails.worker.cancelPending()
+		}
 	}
 	sources := newLibrarySources(a.Roots, a.Files)
 	if !sources.equal(ls.sources) {
@@ -134,13 +137,29 @@ func (a *app) finishLibraryScan(generation uint64, ctx context.Context, result l
 		ls.clearPreview()
 		if result.err == nil {
 			previousNotice := libraryScanResult{unavailable: ls.unavailable}.notice()
+			if !slices.Equal(ls.unavailable, result.unavailable) {
+				a.thumbnails.retryMissing()
+				if a.thumbnails.worker != nil {
+					a.thumbnails.worker.cancelPending()
+				}
+			}
 			ls.setUnavailable(result.unavailable)
 			if result.changed {
 				a.publishLibraryIndex(result.index)
 				ls.snapshot = result.index
 				a.queueIndexWrite(result.index)
-			} else if wasPreview {
-				a.publishLibraryIndex(ls.snapshot)
+				ls.indexNeedsRewrite = false
+			} else {
+				if wasPreview {
+					a.publishLibraryIndex(ls.snapshot)
+				}
+				if ls.indexNeedsRewrite && len(result.unavailable) == 0 {
+					a.queueIndexWrite(ls.snapshot)
+					ls.indexNeedsRewrite = false
+				}
+			}
+			if !ls.indexNeedsRewrite && a.notice == libraryIndexReadWarning {
+				a.notice = ""
 			}
 			if message := result.notice(); message != "" {
 				// Do not replace playback-specific errors/conversion text.
@@ -196,7 +215,7 @@ func (a *app) acceptLibraryPreview(generation uint64, ctx context.Context, index
 	}
 }
 func (a *app) queueIndexWrite(index libraryIndex) {
-	if a.dir == "" || a.libraryScan.closed {
+	if a.dir == "" || a.libraryScan.closed || !a.stateHasUsableConfig() {
 		return
 	}
 	if a.libraryScan.writer == nil {
@@ -205,6 +224,9 @@ func (a *app) queueIndexWrite(index libraryIndex) {
 	a.libraryScan.writer.submit(index)
 }
 func (a *app) closeLibraryWorker() {
+	if a.thumbnails.worker != nil {
+		a.thumbnails.worker.close()
+	}
 	ls := &a.libraryScan
 	ls.closed = true
 	ls.pending = false
