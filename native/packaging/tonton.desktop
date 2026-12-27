@@ -5,4 +5,4 @@ Exec=tonton %F
 Terminal=false
 Icon=tonton
 Categories=AudioVideo;Video;Player;
-MimeType=video/mp4;video/x-matroska;video/webm;video/quicktime;
+MimeType=video/mp4;video/x-matroska;video/webm;video/quicktime;video/x-msvideo;video/mpeg;video/x-flv;video/x-ms-wmv;video/mp2t;application/mxf;

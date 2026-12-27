@@ -159,7 +159,7 @@ func ffmpegFailure(ctx context.Context, err error, diagnostic string) error {
 
 // The input is local media only. Do not accept concat, HLS, playlist
 // demuxers, or external URLs as compatibility sources.
-const localVideoFormats = "mov,matroska,webm,avi,mpegts,mpeg,ogg"
+const localVideoFormats = "mov,matroska,webm,avi,mpegts,mpeg,ogg,asf,flv,mxf"
 
 func compatible(ctx context.Context, k, path string) error {
 	return compatibleProgress(ctx, k, path, &ffmpegProgress{})

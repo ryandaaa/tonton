@@ -46,6 +46,16 @@ func (a *app) publishLibraryIndex(index libraryIndex) {
 	} else {
 		a.items = maps.Clone(index.Items)
 	}
+	// A freshly opened local file can be playing before its first probe
+	// finishes. Keep its temporary title/details without inventing an
+	// indexed path or altering folder trust.
+	if a.p != nil && a.now != "" {
+		if f, exists := oldItems[a.now]; exists {
+			if _, ok := a.items[a.now]; !ok {
+				a.items[a.now] = f
+			}
+		}
+	}
 	a.paths = slices.Clone(index.Paths)
 	for k, f := range oldItems {
 		if next, ok := a.items[k]; !ok || f.Art != next.Art || f.Stamp != next.Stamp ||

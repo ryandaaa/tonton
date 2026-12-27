@@ -404,6 +404,7 @@ func (s screen) content() {
 				s.btn("New playlist", func() { a.draft = ""; a.popup("New playlist", "", 220, 145) })
 				if len(a.Names) > 0 {
 					s.drop(a.collection, "Playlists")
+					s.icon("More", func() { a.popup("Playlist options", a.collection, s.w-280, 200) })
 				}
 			})
 			if len(ids) > 0 {
@@ -413,7 +414,7 @@ func (s screen) content() {
 						s.cover(k, s.w/float32(n), 230, true)
 					}
 				})
-				s.btn("Play all", func() { a.queue = slices.Clone(ids[1:]); a.play(ids[0]) })
+				s.btn("Play all", func() { a.startPlaylist("") })
 			}
 		case "History":
 			s.txt("History", 25)
@@ -591,26 +592,46 @@ func (s screen) overlay(t, w, h float32) {
 				s.speedMenu()
 			case "Actions":
 				item("Play", func() { a.play(k) })
+				if a.Pos[k] > 0 {
+					item("Play from start", func() { a.playFromStart(k) })
+				}
 				s.saveButton(k)
 				item("Add to playlist", func() { a.popup("Add to playlist", k, a.x, a.y) })
-				if a.page == "Playlists" {
-					if idx := slices.Index(a.Lists[a.collection], k); idx > 0 {
-						item("Move to front", func() { a.Lists[a.collection] = append([]string{k}, remove(a.Lists[a.collection], k)...) })
+				if a.page == "Playlists" && a.query == "" {
+					rows := a.Lists[a.collection]
+					if idx := slices.Index(rows, k); idx >= 0 {
+						item("Play from here", func() { a.startPlaylist(k) })
+						if idx > 0 {
+							item("Move up", func() { a.movePlaylistItem(k, -1) })
+							item("Move to front", func() { a.Lists[a.collection] = append([]string{k}, remove(a.Lists[a.collection], k)...) })
+						}
+						if idx+1 < len(rows) {
+							item("Move down", func() { a.movePlaylistItem(k, 1) })
+						}
+						item("Remove from playlist", func() { a.Lists[a.collection] = remove(a.Lists[a.collection], k) })
 					}
-					item("Remove from playlist", func() { a.Lists[a.collection] = remove(a.Lists[a.collection], k) })
 				}
 			case "New playlist":
 				ui.TextInput(c, &a.draft).Label("Name").AutoFocus().Placeholder("Playlist name").Height(40).Background(s.soft).TextColor(s.ink).Font("Onest")
 				item("Create", func() {
-					v := strings.TrimSpace(a.draft)
-					if v != "" {
-						a.Names = add(a.Names, v)
-						a.collection = v
-						if k != "" {
-							a.Lists[v] = add(a.Lists[v], k)
-						}
+					if !a.createPlaylist(a.draft, k) {
+						a.popup("New playlist", k, a.x, a.y)
 					}
 				})
+			case "Playlist options":
+				item("Rename playlist", func() { a.draft = k; a.popup("Rename playlist", k, a.x, a.y) })
+				item("Delete playlist", func() { a.popup("Delete playlist", k, a.x, a.y) })
+			case "Rename playlist":
+				ui.TextInput(c, &a.draft).Label("Name").AutoFocus().Height(40).Background(s.soft).TextColor(s.ink).Font("Onest")
+				item("Save", func() {
+					if !a.renamePlaylist(k, a.draft) {
+						a.popup("Rename playlist", k, a.x, a.y)
+					}
+				})
+			case "Delete playlist":
+				s.txt("Delete "+k+"?", 16).Padding(8)
+				item("Delete", func() { a.deletePlaylist(k) })
+				item("Cancel", func() {})
 			case "Playlists", "Add to playlist":
 				if a.menu == "Add to playlist" {
 					item("New playlist", func() { a.draft = ""; a.popup("New playlist", k, a.x, a.y) })
@@ -619,6 +640,7 @@ func (s screen) overlay(t, w, h float32) {
 					item(n, func() {
 						if k == "" {
 							a.collection = n
+							a.offset = 0
 						} else {
 							a.Lists[n] = add(a.Lists[n], k)
 						}
@@ -666,11 +688,8 @@ func (s screen) player() {
 		}
 	}
 	if p.Ended() && a.loaded {
-		if len(a.queue) > 0 {
-			k := a.queue[0]
-			a.queue = a.queue[1:]
-			a.play(k)
-		} else {
+		if !a.advanceQueue() {
+			// A missing next source must not silently consume more entries.
 			s.exit()
 		}
 		c.Invalidate()
@@ -812,7 +831,7 @@ func (s screen) player() {
 						a.save()
 					}
 					ui.Column(c).Grow(1)
-					s.btn(fmt.Sprint(a.Rate, "×"), func() { a.popup("Playback tools", "", s.w-435, h-390) })
+					s.btn(fmt.Sprint(a.Rate, "×"), func() { a.popup("Playback tools", "", s.w-435, h-302) })
 					s.btn("Audio & subtitles", func() { a.popup("Audio & subtitles", "", s.w-290, h-390) })
 					s.icon("Expand", func() { a.setFullscreen(!a.full) })
 				})

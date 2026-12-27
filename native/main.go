@@ -102,16 +102,11 @@ func main() {
 	if n := recoverTemporaryMedia(d, time.Now()); n > 0 {
 		a.notice = fmt.Sprintf("Recovered %d old temporary copies.", n)
 	}
-	for _, f := range os.Args[1:] {
-		k, _ := filepath.Abs(f)
-		if info, e := os.Stat(k); e == nil {
-			if info.IsDir() {
-				a.Roots = add(a.Roots, k)
-			} else {
-				a.Files = add(a.Files, k)
-			}
-		}
+	startupVideos, added := a.collectOpenPaths(os.Args[1:])
+	if added {
+		a.save()
 	}
+
 	mygo.App.WhenReady(func() {
 		a.thumbnails.worker = newThumbnailWorker(a, nil, nil)
 		a.win = mygo.NewWindow(mygo.WindowOptions{Title: "tonton", Width: 1340, Height: 860, MinWidth: 780, MinHeight: 560, Content: ui.View(a.view)})
@@ -120,6 +115,7 @@ func main() {
 		a.win.OnHide(func() { a.setSurfaceHidden(true) })
 		a.win.OnRestore(a.syncSurfaceVisibility)
 		a.win.OnShow(a.syncSurfaceVisibility)
+		a.win.OnFileDrop(func(e *mygo.FileDropEvent) { a.acceptDroppedPaths(e.Paths) })
 		a.theme()
 		mygo.Theme.OnUpdated(func() {
 			if a.ThemeMode == "System" && a.Light == mygo.Theme.IsDark() {
@@ -129,6 +125,7 @@ func main() {
 		})
 		a.watchLibrary()
 		a.refresh()
+		a.openPathBatch(startupVideos)
 	})
 	if e := mygo.App.Run(); e != nil {
 		panic(e)
@@ -322,6 +319,11 @@ func (a *app) openVideoChecked(k, path string, verify func() error, reject func(
 		a.items[""] = film{Name: hostname}
 	}
 	a.now = k
+	if k != "" {
+		if _, ok := a.items[k]; !ok {
+			a.items[k] = identify(k)
+		}
+	}
 	a.loaded = false
 	a.motion = time.Now()
 	a.last = a.motion

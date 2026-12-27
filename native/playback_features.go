@@ -106,6 +106,9 @@ func (a *app) setLoopEnd() {
 func (s screen) transportMenu() {
 	a := s.app
 	s.menuRow("Speed "+fmt.Sprint(a.Rate, "×"), func() { a.popup("Playback speed", "", a.x, a.y) })
+	if len(a.queue) > 0 {
+		s.menuRow("Next video", func() { a.opened = false; a.advanceQueue() })
+	}
 	if p := a.transport(); p != nil {
 		if len(p.Chapters()) > 0 {
 			s.menuRow("Chapters", func() { a.popup("Chapters", "", a.x, a.y) })

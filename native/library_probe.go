@@ -96,7 +96,7 @@ func inspectVideoContext(ctx context.Context, key, path, dir string, info os.Fil
 		}
 	}
 	if f.Seconds <= 0 {
-		b := runLibraryTool(ctx, 512, "ffprobe", "-v", "error", "-protocol_whitelist", "file", "-show_entries", "format=duration", "-of", "csv=p=0", path)
+		b := runLibraryTool(ctx, 512, "ffprobe", "-v", "error", "-protocol_whitelist", "file", "-format_whitelist", localVideoFormats, "-show_entries", "format=duration", "-of", "csv=p=0", path)
 		f.Seconds = parseVideoDuration(b)
 		if f.Seconds > 0 && stem != "" && ctx.Err() == nil {
 			_ = writeLibraryFile(stem+".txt", []byte(strconv.FormatFloat(f.Seconds, 'g', -1, 64)))
@@ -118,7 +118,7 @@ func inspectVideoContext(ctx context.Context, key, path, dir string, info os.Fil
 	// Bound both stdout and generated frame dimensions, including an
 	// unusually tall/large input. No network protocols or subprocess
 	// output are retained beyond these limits.
-	b := runLibraryTool(ctx, int(maxPosterBytes), "ffmpeg", "-nostdin", "-v", "error", "-protocol_whitelist", "file", "-ss", fmt.Sprintf("%.3f", f.Seconds*.22), "-i", path, "-frames:v", "1", "-vf", "scale=1120:630:force_original_aspect_ratio=decrease:force_divisible_by=2", "-q:v", "3", "-f", "image2pipe", "-vcodec", "mjpeg", "pipe:1")
+	b := runLibraryTool(ctx, int(maxPosterBytes), "ffmpeg", "-nostdin", "-v", "error", "-protocol_whitelist", "file", "-format_whitelist", localVideoFormats, "-ss", fmt.Sprintf("%.3f", f.Seconds*.22), "-i", path, "-frames:v", "1", "-vf", "scale=1120:630:force_original_aspect_ratio=decrease:force_divisible_by=2", "-q:v", "3", "-f", "image2pipe", "-vcodec", "mjpeg", "pipe:1")
 	if ctx.Err() == nil && validPosterData(b) && writeLibraryFile(stem+".jpg", b) == nil {
 		f.Art = stem + ".jpg"
 	}
