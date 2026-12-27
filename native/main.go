@@ -52,6 +52,7 @@ type state struct {
 type app struct {
 	appStatePersistence
 	recoveryState
+	desktopMedia                  *desktopMedia
 	filter, retry, temp, pending  string
 	trackJob                      *audioPreparationJob
 	watchCancel                   context.CancelFunc
@@ -114,7 +115,7 @@ func main() {
 	mygo.App.WhenReady(func() {
 		a.thumbnails.worker = newThumbnailWorker(a, nil, nil)
 		a.win = mygo.NewWindow(mygo.WindowOptions{Title: "tonton", Width: 1340, Height: 860, MinWidth: 780, MinHeight: 560, Content: ui.View(a.view)})
-		a.win.OnLeaveFullScreen(func() { a.full = false })
+		a.win.OnLeaveFullScreen(func() { a.full = false; a.desktopMediaChanged() })
 		a.win.OnMinimize(func() { a.setSurfaceHidden(true) })
 		a.win.OnHide(func() { a.setSurfaceHidden(true) })
 		a.win.OnRestore(a.syncSurfaceVisibility)
@@ -127,6 +128,7 @@ func main() {
 				a.win.Invalidate()
 			}
 		})
+		a.startDesktopMedia()
 		a.watchLibrary()
 		a.refresh()
 		a.openPathBatch(startupVideos)
@@ -135,6 +137,7 @@ func main() {
 	if e := mygo.App.Run(); e != nil {
 		panic(e)
 	}
+	a.closeDesktopMedia()
 	a.shutdownCompatibility()
 	a.shutdownTrack()
 	if a.watchCancel != nil {
@@ -365,6 +368,7 @@ func (a *app) openVideoChecked(k, path string, verify func() error, reject func(
 		a.When[k] = time.Now().Unix()
 		a.save()
 	}
+	a.desktopMediaChanged()
 	return true
 }
 func (a *app) stop() {
@@ -385,6 +389,7 @@ func (a *app) stop() {
 	a.p.Close()
 	a.releaseMediaTemp(a.p)
 	a.p = nil
+	a.desktopMediaChanged()
 	a.save()
 	if a.watchPending {
 		a.watchPending = false

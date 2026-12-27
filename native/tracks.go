@@ -450,6 +450,7 @@ func (a *app) setFullscreen(full bool) {
 	}
 	a.full = full
 	a.win.SetFullScreen(full)
+	a.desktopMediaChanged()
 }
 
 func (a *app) playerNotice() string {
