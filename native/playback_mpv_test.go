@@ -386,3 +386,39 @@ func TestAdvancedPlaybackInformationMenu(t *testing.T) {
 		renderAdvancedScreenshot(t, tt, filepath.Join(dir, "tonton-playback-information.png"))
 	}
 }
+
+func TestAdvancedPlayerNoticeDismiss(t *testing.T) {
+	advancedTest(t)
+	d := t.TempDir()
+	a, tt, _ := matrixOpen(t, d, matrixFixture(t, d, matrixCases[0], "320x180", 8))
+	matrixWait(t, a, tt, 5*time.Second, "actual picture before nonfatal notice", func() bool { return a.loaded && matrixMarker(tt) == 0 })
+	a.p.Pause()
+	player := a.p
+	a.notice = "Could not attach the selected subtitles. The original video remains open."
+	tt.Frame()
+	if _, ok := tt.Find("Dismiss notice"); !ok {
+		t.Fatal("nonfatal notice has no dismissal")
+	}
+	if err := tt.Click("Dismiss notice"); err != nil {
+		t.Fatal(err)
+	}
+	if a.notice != "" || a.p != player {
+		t.Fatal("dismissal did not preserve the current player")
+	}
+	if _, ok := tt.Find("Dismiss notice"); ok {
+		t.Fatal("dismiss control remained without an error")
+	}
+
+	// A private fake preparation state validates the progress view without
+	// starting a second conversion worker or changing the source media.
+	job := newMediaConversionJob(nil, 120)
+	defer func() { a.trackJob = nil; job.cancel() }()
+	a.trackJob = &audioPreparationJob{mediaConversionJob: job, id: a.trackID, key: a.now}
+	tt.Frame()
+	if !strings.Contains(strings.Join(tt.Texts(), " "), "Preparing custom audio") {
+		t.Fatal("active progress became invisible")
+	}
+	if _, ok := tt.Find("Dismiss notice"); ok {
+		t.Fatal("active conversion progress may not be dismissed")
+	}
+}

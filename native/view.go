@@ -981,9 +981,7 @@ func (s screen) player() {
 			})
 		}
 		s.drawHUD(s.w, h)
-		if msg := a.playerNotice(); msg != "" {
-			ui.Row(c).Absolute().Top(90).Left(24).Background(ui.RGBA(0, 0, 0, .8)).Radius(8).Padding(8, 14).Children(func() { s.txt(msg, 14) })
-		}
+		s.drawPlayerNotice()
 		if a.opened {
 			s.paper = ui.Hex("#202735")
 			s.soft = ui.Hex("#303847")

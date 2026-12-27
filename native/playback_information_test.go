@@ -25,8 +25,12 @@ func TestPlaybackInformationRedacted(t *testing.T) {
 			t.Fatalf("missing %q in %q", expected, s)
 		}
 	}
+	p.data.Renderer = "OpenGL readback: NVIDIA GeForce RTX 3060/PCIe/SSE2"
+	if !strings.Contains(playbackInformation(p), p.data.Renderer) {
+		t.Fatal("legitimate renderer label was hidden")
+	}
 	p.data.Renderer = "https://example.invalid/secret-token"
-	p.data.Hardware = "/home/user/private"
+	p.data.Hardware = "driver\n/home/user/private"
 	t.Setenv("XDG_SESSION_TYPE", "private-token")
 	s = playbackInformation(p)
 	for _, secret := range []string{"example.invalid", "secret-token", "/home/user", "private-token"} {

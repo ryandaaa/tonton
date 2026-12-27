@@ -23,19 +23,18 @@ type playbackInfoRow struct {
 func diagnosticText(value string) string {
 	// Renderer and driver names are expected to be short native labels,
 	// never URLs, file paths, source metadata or device endpoint IDs.
-	if value == "" || strings.ContainsAny(value, "/\\@?=") {
-		return "Not reported"
-	}
+	// A slash inside an actual GPU label is legitimate (e.g.
+	// NVIDIA .../PCIe/SSE2); don't hide that hardware information.
 	value = strings.TrimSpace(strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) {
 			return ' '
 		}
 		return r
 	}, value))
-	if len([]rune(value)) > 160 {
-		return "Not reported"
-	}
-	if value == "" {
+	lower := strings.ToLower(value)
+	if value == "" || len([]rune(value)) > 160 || strings.Contains(lower, "://") ||
+		strings.HasPrefix(lower, "file:") || strings.HasPrefix(value, "/") ||
+		strings.Contains(value, " /") || strings.ContainsAny(value, "\\@?=") {
 		return "Not reported"
 	}
 	return value
