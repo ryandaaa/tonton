@@ -21,6 +21,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -273,26 +274,45 @@ func (a *app) refresh() {
 	go func() {
 		seen := map[string]bool{}
 		var found []string
+		type scanJob struct {
+			path string
+			info os.FileInfo
+		}
+		jobs := make(chan scanJob, 8)
+		var workers sync.WaitGroup
+		for range 2 {
+			workers.Add(1)
+			go func() {
+				defer workers.Done()
+				for job := range jobs {
+					f := inspect(job.path, d, job.info)
+					mygo.RunOnMain(func() {
+						if _, ok := a.items[job.path]; !ok {
+							a.paths = append(a.paths, job.path)
+						}
+						a.items[job.path] = f
+						delete(a.images, job.path)
+						if a.win != nil {
+							a.win.Invalidate()
+						}
+					})
+				}
+			}()
+		}
 		visit := func(k string, i os.FileInfo, e error) error {
 			if e != nil || !i.Mode().IsRegular() || seen[k] || !slices.Contains([]string{".mp4", ".mkv", ".webm", ".avi", ".mov", ".m4v", ".ts", ".ogv", ".mpg"}, strings.ToLower(filepath.Ext(k))) {
 				return nil
 			}
 			seen[k] = true
 			found = append(found, k)
-			f := inspect(k, d, i)
-			mygo.RunOnMain(func() {
-				if _, ok := a.items[k]; !ok {
-					a.paths = append(a.paths, k)
-				}
-				a.items[k] = f
-				delete(a.images, k)
-				a.win.Invalidate()
-			})
+			jobs <- scanJob{k, i}
 			return nil
 		}
 		for _, k := range append(files, roots...) {
 			filepath.Walk(k, visit)
 		}
+		close(jobs)
+		workers.Wait()
 		mygo.RunOnMain(func() {
 			a.scan = false
 			if a.rescan {
@@ -307,7 +327,9 @@ func (a *app) refresh() {
 				}
 			}
 			slices.SortStableFunc(a.paths, func(x, y string) int { return cmpStamp(a.items[x], a.items[y]) })
-			a.win.Invalidate()
+			if a.win != nil {
+				a.win.Invalidate()
+			}
 		})
 	}()
 }

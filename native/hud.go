@@ -73,3 +73,15 @@ func (s screen) drawHUD(w, height float32) {
 		})
 	})
 }
+
+// Live streams may not report a duration. Keep their seek target non-negative.
+func seekTarget(seconds, duration float64) float64 {
+	if math.IsNaN(seconds) || math.IsInf(seconds, 0) {
+		return 0
+	}
+	seconds = max(0, seconds)
+	if duration > 0 && !math.IsNaN(duration) && !math.IsInf(duration, 0) {
+		return min(seconds, duration)
+	}
+	return seconds
+}

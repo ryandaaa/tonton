@@ -702,7 +702,7 @@ func (s screen) player() {
 	jump := func(sec float64, relative bool) {
 		now := time.Now()
 		base := a.seekBase(secs, now)
-		target := max(0, min(d, sec))
+		target := seekTarget(sec, d)
 		var delta *float64
 		if relative {
 			change := target - base

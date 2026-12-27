@@ -40,3 +40,9 @@ func TestPlayerHUD(t *testing.T) {
 		t.Fatal(a.hud.text)
 	}
 }
+
+func TestSeekTargetUnknownDuration(t *testing.T) {
+	if seekTarget(35, 0) != 35 || seekTarget(-5, 0) != 0 || seekTarget(35, 20) != 20 {
+		t.Fatal("seek bounds")
+	}
+}
