@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/egoist/mygo"
 	"os"
 	"path/filepath"
 )
@@ -65,5 +66,16 @@ func (a *app) acceptDroppedPaths(paths []string) {
 	}
 	if a.win != nil {
 		a.win.Invalidate()
+	}
+}
+
+func (a *app) openVideoDialog() {
+	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: a.win, Title: "Open video", Multiple: true})
+	if err != nil {
+		a.notice = err.Error()
+		return
+	}
+	if len(paths) > 0 {
+		a.acceptDroppedPaths(paths)
 	}
 }

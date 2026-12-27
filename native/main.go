@@ -75,6 +75,7 @@ type app struct {
 	p                                                                                       playbackPlayer
 	seek                                                                                    float64
 	last, motion                                                                            time.Time
+	lastAudibleVolume                                                                       float64
 	show, opened, scan, rescan, full, loaded                                                bool
 	x, y, mx, my                                                                            float32
 	offset, limit, lead                                                                     int
@@ -127,6 +128,7 @@ func main() {
 		a.watchLibrary()
 		a.refresh()
 		a.openPathBatch(startupVideos)
+		a.startWindowSmoke()
 	})
 	if e := mygo.App.Run(); e != nil {
 		panic(e)

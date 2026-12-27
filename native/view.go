@@ -104,6 +104,21 @@ func (a *app) view(c *ui.Context) {
 	if a.Light {
 		s.bg, s.paper, s.soft, s.ink, s.mut = ui.Hex("#e1eaf5"), ui.Hex("#fafbfe"), ui.Hex("#edf0f6"), ui.Hex("#19202b"), ui.Hex("#657185")
 	}
+	focusSearch := false
+	if !a.opened {
+		if c.Shortcut(ui.Ctrl|ui.Shift, ui.KeyO) {
+			a.choose(true)
+		} else if c.Shortcut(ui.Ctrl, ui.KeyO) {
+			a.openVideoDialog()
+		}
+		if c.Shortcut(ui.Ctrl, ui.KeyN) {
+			a.draft = ""
+			a.popup("Stream URL", "", w/2-134, h/2-145)
+		}
+		if a.p == nil && c.Shortcut(ui.Ctrl, ui.KeyF) {
+			focusSearch = true
+		}
+	}
 	if c.Shortcut(0, ui.KeyF11) {
 		a.setFullscreen(!a.full)
 	}
@@ -160,7 +175,11 @@ func (a *app) view(c *ui.Context) {
 				ui.Image(c, brand).Size(114, 36).TextColor(s.ink).Margin(0, 16, 0, 0).OnClick(func() { a.nav("Home") })
 				ui.Row(c).Height(43).Grow(1).Basis(0).Radius(23).AlignItems(ui.Center).Gap(10).Background(s.soft).Padding(0, 16).Children(func() {
 					ui.Icon(c, icons["Search"]).Size(17, 17).TextColor(s.mut)
-					if ui.TextInput(c, &a.query).Font("Onest").Label("Search videos").Placeholder("Search movies, series and folders").Grow(1).Background(s.soft).TextColor(s.ink).BorderWidth(0).Changed() {
+					input := ui.TextInput(c, &a.query).Font("Onest").Label("Search videos").Placeholder("Search movies, series and folders").Grow(1).Background(s.soft).TextColor(s.ink).BorderWidth(0)
+					if focusSearch {
+						input.Focus()
+					}
+					if input.Changed() {
 						a.offset = 0
 					}
 				})
@@ -510,7 +529,7 @@ func (s screen) overlay(t, w, h float32) {
 			switch a.menu {
 			case "Add video":
 				item("Stream URL", func() { a.draft = ""; a.popup("Stream URL", "", a.x, a.y) })
-				item("Local video", func() { a.choose(false) })
+				item("Open video", a.openVideoDialog)
 				item("Open folder", func() { a.choose(true) })
 				item("Refresh", a.refresh)
 			case "Stream URL":
@@ -732,18 +751,13 @@ func (s screen) player() {
 		}
 	}
 	if !a.opened && c.Shortcut(0, ui.KeyUp) {
-		a.Volume = min(1, a.Volume+.05)
-		p.SetVolume(a.Volume)
-		a.volumeHUD(time.Now())
-		a.save()
-		a.motion = time.Now()
+		a.setPlayerVolume(a.Volume + .05)
 	}
 	if !a.opened && c.Shortcut(0, ui.KeyDown) {
-		a.Volume = max(0, a.Volume-.05)
-		p.SetVolume(a.Volume)
-		a.volumeHUD(time.Now())
-		a.save()
-		a.motion = time.Now()
+		a.setPlayerVolume(a.Volume - .05)
+	}
+	if !a.opened && c.Shortcut(0, ui.KeyM) {
+		a.toggleMute()
 	}
 	secs, d := p.Position().Seconds(), p.Duration().Seconds()
 	jump := func(sec float64, relative bool) {
@@ -831,10 +845,12 @@ func (s screen) player() {
 					s.icon(n, togglePlay)
 					s.btn("+10", func() { step(10) })
 					s.txt("Volume", 13)
+					beforeVolume := a.Volume
 					if ui.Slider(c, &a.Volume, 0, 1).Width(115).Changed() {
-						p.SetVolume(a.Volume)
-						a.volumeHUD(time.Now())
-						a.save()
+						if beforeVolume > 0 {
+							a.lastAudibleVolume = beforeVolume
+						}
+						a.setPlayerVolume(a.Volume)
 					}
 					ui.Column(c).Grow(1)
 					s.btn(fmt.Sprint(a.Rate, "×"), func() { a.popup("Playback tools", "", s.w-435, h-302) })

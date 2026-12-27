@@ -13,10 +13,15 @@ if [ -n "${TONTON_DEV_VERSION:-}" ]; then
   dpkg --validate-version "$version"
 fi
 mkdir -p "$out"
+tags=
+if [ "${TONTON_NATIVE_SMOKE_BUILD:-0}" = 1 ]; then
+  if [ -z "${TONTON_DEV_VERSION:-}" ]; then echo "Smoke hook is development-only" >&2; exit 2; fi
+  tags=-tags=tonton_smoke
+fi
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work"/DEBIAN "$work"/usr/bin "$work"/usr/share/doc/tonton
-CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -buildvcs=false -trimpath -ldflags="-s -w" -o "$work/usr/bin/tonton" .
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build $tags -buildvcs=false -trimpath -ldflags="-s -w" -o "$work/usr/bin/tonton" .
 install -Dm644 packaging/tonton.desktop "$work/usr/share/applications/tonton.desktop"
 install -Dm644 packaging/tonton.svg "$work/usr/share/icons/hicolor/scalable/apps/tonton.svg"
 cp README.md fonts/*OFL.txt "$work/usr/share/doc/tonton/"

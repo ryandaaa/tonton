@@ -125,3 +125,26 @@ func TestAdvancedTransportMenus(t *testing.T) {
 	}
 	waitAdvanced(t, a, tt, "closed speed menu", func() bool { return !a.opened })
 }
+
+func TestAdvancedMuteShortcutRestoresVolume(t *testing.T) {
+	advancedTest(t)
+	d := t.TempDir()
+	a, tt, _ := matrixOpen(t, d, matrixFixture(t, d, matrixCases[0], "320x180", 12))
+	a.setPlayerVolume(.35)
+	tt.Key(0, ui.KeyM)
+	if a.Volume != 0 || a.lastAudibleVolume != .35 {
+		t.Fatal("mute failed")
+	}
+	tt.Key(0, ui.KeyM)
+	if a.Volume != .35 {
+		t.Fatal("unmute did not restore volume")
+	}
+	tt.Key(0, ui.KeyM)
+	if a.Volume != 0 {
+		t.Fatal("second mute failed")
+	}
+	tt.Key(0, ui.KeyUp)
+	if a.Volume < .049 || a.Volume > .051 {
+		t.Fatalf("volume up from muted: %f", a.Volume)
+	}
+}

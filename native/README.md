@@ -54,3 +54,7 @@ Click the speed button to open playback tools. Advanced adds embedded chapters (
 Artwork is loaded in bounded background workers. The incremental library retains unavailable sources, and library settings keep a verified previous generation. Corruption or conflicting writes are reported without silently overwriting originals.
 
 For a **private, prerelease** Debian test package: `TONTON_DEV_VERSION=0.1.6~dev4 sh packaging/debian.sh`. This is not the stable 0.1.6 release; hardware and physical validation gates remain open. Dev CI extracts such a package in an isolated X11 desktop to check native window startup/exit.
+
+File-manager opening, multiple video arguments and native file drop now play the first selected video and queue the rest; folder selection remains library indexing. Ctrl+O opens local video(s), Ctrl+Shift+O adds a folder, Ctrl+N opens a stream, Ctrl+F focuses library search, and M toggles mute while restoring the previous audible volume. The complete playlist remains in order across pagination.
+
+Video view includes fit/fill, aspect correction and safe quarter-turn rotation with source orientation preserved. Local HLS over HTTP was tested with real decoded segment markers; malformed remote playlist and redirect attempts to local files were refused. The Advanced audio-device menu is session-scoped.

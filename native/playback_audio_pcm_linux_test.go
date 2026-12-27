@@ -454,6 +454,24 @@ func TestAudioOutputPCM(t *testing.T) {
 	t.Logf("Default selected: requested=%q current driver=%q", outputs.RequestedAudioOutput(), outputs.AudioOutputDriver())
 	verifyPulseInput(t, pserver, "tonton_pcm_a")
 	verifyPulseTone(t, "Default route restored marker B on sink A", pserver, true, pulseMarkerB)
+	// The actual player mute keyboard action must silence both outputs
+	// without changing the selected track or stopping playback.
+	tt.Key(0, ui.KeyM)
+	if a.Volume != 0 {
+		t.Fatal("mute shortcut did not change player volume")
+	}
+	time.Sleep(350 * time.Millisecond)
+	silentA, silentB := pserver.capturePair(t)
+	t.Logf("mute actual PCM: sink A RMS %.1f; sink B RMS %.1f", silentA.RMS, silentB.RMS)
+	if silentA.RMS > 25 || silentB.RMS > 25 {
+		t.Fatal("mute left audible virtual PCM")
+	}
+	tt.Key(0, ui.KeyM)
+	if math.Abs(a.Volume-.75) > .001 {
+		t.Fatal("unmute did not restore prior volume")
+	}
+	verifyPulseTone(t, "unmute restored marker B on sink A", pserver, true, pulseMarkerB)
+
 	if a.p != player || !player.Playing() || a.temp != "" {
 		t.Fatal("output/track switch recreated player or temporary media")
 	}

@@ -204,3 +204,34 @@ func (a *app) advancedShortcuts(c *ui.Context) {
 		a.chapterJump(true)
 	}
 }
+
+func (a *app) setPlayerVolume(volume float64) {
+	if a.p == nil {
+		return
+	}
+	if a.Volume > 0 {
+		a.lastAudibleVolume = a.Volume
+	}
+	a.Volume = min(1, max(0, volume))
+	if a.Volume > 0 {
+		a.lastAudibleVolume = a.Volume
+	}
+	a.p.SetVolume(a.Volume)
+	a.volumeHUD(time.Now())
+	a.motion = time.Now()
+	a.save()
+}
+func (a *app) toggleMute() {
+	if a.p == nil {
+		return
+	}
+	if a.Volume > 0 {
+		a.setPlayerVolume(0)
+		return
+	}
+	volume := a.lastAudibleVolume
+	if volume <= 0 {
+		volume = .75
+	}
+	a.setPlayerVolume(volume)
+}
