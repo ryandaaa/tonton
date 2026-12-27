@@ -72,7 +72,7 @@ File-manager opening, multiple video arguments and native file drop now play the
 
 Video view includes fit/fill, aspect correction and safe quarter-turn rotation with source orientation preserved. Local HLS over HTTP was tested with real decoded segment markers; malformed remote playlist and redirect attempts to local files were refused. The Advanced audio-device menu is session-scoped. Actual synthetic virtual PulseAudio routing, mute and device recovery passed; physical devices remain unverified. Native Advanced buffering is based on decoder cache state, and private network recovery was verified with a controlled interrupted HLS source.
 
-Resolution caps are available under Video view (720p performance, 1080p automatic, 4K full display). Playback information distinguishes decoded source dimensions from the actual raster surface. The display cap does not assert physical GPU performance.
+Resolution caps are available under Video view (720p performance, 1080p automatic, 4K full display). Playback information distinguishes decoded source dimensions from the actual raster surface. The display cap does not assert physical GPU performance. Advanced Playback information has a Copy information action for the current package version, platform, decoder/renderer, raster and frame counters; no video file paths or stream addresses are included.
 
 
 Resolution preference is saved across application restarts. Series and playlists retain ordered previous and upcoming videos; while playing, N and P move to the next and previous available item while preserving pause. A finished video is marked watched; right-click to mark/unmark watched or clear a partial resume. Continue selects a partial episode or the first unwatched episode of the same series.

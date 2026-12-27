@@ -253,37 +253,16 @@ func (s screen) subtitleAppearanceMenu() {
 func (s screen) playbackDiagnosticMenu() {
 	a := s.app
 	s.menuRow("Back", func() { a.popup("Audio & subtitles", "", a.x, a.y) })
-	p, ok := a.p.(diagnosticPlayer)
-	if !ok {
+	player := a.p
+	rows := playbackInfoRows(player)
+	if len(rows) == 0 {
 		return
 	}
-	d := p.Diagnostics()
-	row := func(k, v string) {
-		ui.Row(s.c).AlignItems(ui.Center).Gap(8).Padding(6, 10).Children(func() { s.txt(k, 13).TextColor(s.mut).Grow(1); s.txt(v, 13) })
+	s.menuRow("Copy information", func() { a.copyPlaybackInformation(player) })
+	for _, row := range rows {
+		ui.Row(s.c).AlignItems(ui.Center).Gap(8).Padding(6, 10).Children(func() {
+			s.txt(row.label, 13).TextColor(s.mut).Width(146).Shrink(0)
+			s.txt(row.value, 13).Grow(1).Basis(0).TextAlign(ui.End).Tooltip(row.value)
+		})
 	}
-	row("Engine", d.Engine)
-	row("Renderer", d.Renderer)
-	row("Decoder", d.Hardware)
-	w, h := a.p.Size()
-	if w > 0 && h > 0 {
-		row("Source", fmt.Sprintf("%d × %d", w, h))
-	}
-	if d.SurfaceWidth > 0 && d.SurfaceHeight > 0 {
-		row("Rendered surface", fmt.Sprintf("%d × %d", d.SurfaceWidth, d.SurfaceHeight))
-	}
-	if out, ok := a.p.(audioOutputControls); ok && out.AudioOutputDriver() != "" {
-		row("Audio driver", out.AudioOutputDriver())
-	}
-	count := func(v int64) string {
-		if v < 0 {
-			return "Not reported"
-		}
-		return strconv.FormatInt(v, 10)
-	}
-	row("Decoder drops", count(d.DecodedDrops))
-	row("Output drops", count(d.OutputDrops))
-	row("Rendered frames", strconv.FormatUint(d.Rendered, 10))
-	row("UI received frames", strconv.FormatUint(d.UIConsumed, 10))
-	row("Replaced UI frames", strconv.FormatUint(d.UIReplaced, 10))
-	row("Hidden frames skipped", strconv.FormatUint(d.HiddenSkipped, 10))
 }

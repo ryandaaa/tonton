@@ -5,6 +5,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -69,6 +70,23 @@ func (a *app) startWindowSmoke() {
 							if diag.Rendered < 5 {
 								time.AfterFunc(100*time.Millisecond, func() { mygo.RunOnMain(check) })
 								return
+							}
+							if os.Getenv("TONTON_NATIVE_CLIPBOARD_SMOKE") == "1" {
+								if !a.copyPlaybackInformation(a.p) {
+									fmt.Fprintln(os.Stderr, "NATIVE_SMOKE_FAIL: diagnostics clipboard write")
+									a.win.Close()
+									return
+								}
+								info := mygo.Clipboard.ReadText()
+								if !strings.Contains(info, "Tonton "+buildVersion+" playback information") ||
+									!strings.Contains(info, "Engine: libmpv") ||
+									!strings.Contains(info, "Source: 320 × 180") ||
+									strings.Contains(info, a.now) {
+									fmt.Fprintln(os.Stderr, "NATIVE_SMOKE_FAIL: diagnostics clipboard content")
+									a.win.Close()
+									return
+								}
+								fmt.Println("NATIVE_DIAGNOSTICS_CLIPBOARD_OK")
 							}
 							fmt.Printf("NATIVE_SMOKE_OK %s %s source=%dx%d time=%v frames=%d\n", diag.Engine, diag.Renderer, w, h, a.p.Position(), diag.Rendered)
 						} else {

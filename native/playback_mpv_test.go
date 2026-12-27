@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -362,5 +363,26 @@ func TestAdvancedRepeatedLifecycle(t *testing.T) {
 		case <-time.After(3 * time.Second):
 			t.Fatal("decoder leaked after repeated close", i)
 		}
+	}
+}
+
+func TestAdvancedPlaybackInformationMenu(t *testing.T) {
+	advancedTest(t)
+	d := t.TempDir()
+	path := matrixFixture(t, d, matrixCases[0], "320x180", 8)
+	a, tt, _ := matrixOpen(t, d, path)
+	matrixWait(t, a, tt, 5*time.Second, "actual picture before diagnostics", func() bool { return a.loaded && matrixMarker(tt) == 0 })
+	a.p.Pause()
+	a.popup("Playback information", "", 720, 180)
+	tt.Advance(300 * time.Millisecond)
+	if _, ok := tt.Find("Copy information"); !ok {
+		t.Fatal("native information menu has no copy action")
+	}
+	info := playbackInformation(a.p)
+	if !strings.Contains(info, "Engine: libmpv") || !strings.Contains(info, "Source: 320 × 180") || strings.Contains(info, path) {
+		t.Fatal("invalid actual playback information")
+	}
+	if dir := os.Getenv("TONTON_ENGINE_SCREEN"); dir != "" {
+		renderAdvancedScreenshot(t, tt, filepath.Join(dir, "tonton-playback-information.png"))
 	}
 }

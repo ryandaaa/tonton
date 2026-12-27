@@ -47,7 +47,7 @@ null audio driver for the physical run.
    GStreamer installed. Record OS, Wayland/X11, GPU, driver, and package/commit.
 2. In Settings select Advanced (experimental), hardware Auto. Open a known
    HEVC Main10 1440p or 2160p H.264 video. Playback information must report
-   actual decoder and renderer, not merely the selected preference. If it
+   actual decoder and renderer, not merely the selected preference. Use **Copy information** in that menu to copy the installed build, platform, renderer, source/output raster and counters without copying the video path or stream URL. If it
    reports Software, it is a software-decode result, not hardware success.
 3. Play at least 5 minutes at native resolution, fullscreen and windowed.
    Minimize for 20 seconds with audio playing, restore, then pause and seek
