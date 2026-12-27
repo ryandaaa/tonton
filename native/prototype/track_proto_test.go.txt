@@ -51,6 +51,7 @@ func TestTrackPrototype(t *testing.T) {
 	if !a.loaded {
 		t.Fatal("not ready")
 	}
+	a.p.Pause()
 	ctrl, ok := a.p.TrackController().(trackControl)
 	if !ok {
 		t.Fatal("track interface unavailable")
