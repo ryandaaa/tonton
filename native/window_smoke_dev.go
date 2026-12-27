@@ -25,6 +25,10 @@ func (a *app) startWindowSmoke() {
 		a.startWindowHighResBenchmark(mode)
 		return
 	}
+	if mode := os.Getenv("TONTON_NATIVE_ALLOCATOR_BENCH"); mode != "" {
+		a.startWindowAllocatorBenchmark(mode)
+		return
+	}
 	if os.Getenv("TONTON_NATIVE_BENCHMARK") == "1" {
 		a.startWindowBenchmark()
 		return

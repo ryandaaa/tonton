@@ -5,6 +5,21 @@ software behavior; this checklist covers evidence the container cannot provide.
 Use a disposable profile and original/synthetic or personally authorized local
 media. Never alter the only copy of a video.
 
+## Generate disposable test files (optional)
+
+From the checkout root, create a **new** folder of original synthetic
+test videos, embedded/external subtitles and distinct quiet audio tones:
+
+```sh
+sh native/scripts/device-fixtures.sh "$HOME/tonton-device-test"
+```
+
+The script refuses an existing destination, uses local FFmpeg/ffprobe only,
+and includes expected markers and SHA256 checksums. It does not install
+Tonton, access Telegram or download any media. Run playback in a disposable
+profile if testing a private development package. A short synthetic clip
+checks the feature, not a long physical performance run.
+
 ## Linux desktop playback
 
 1. Open a private prerelease package on Debian 13 with distro libmpv2 and

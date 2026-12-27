@@ -21,7 +21,7 @@ func (a *app) startWindowHighResBenchmark(mode string) {
 	quality, expW, expH := videoQualityAuto, 1920, 1080
 	if mode == "full" {
 		quality, expW, expH = videoQualityFull, 3840, 2160
-	} else if mode != "auto" {
+	} else if mode != "auto" && mode != "auto1080" {
 		fmt.Fprintln(os.Stderr, "HIGHRES_BENCH_FAIL invalid mode")
 		a.win.Close()
 		return

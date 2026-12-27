@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   benchmark:
-    name: Native virtual 4K display Auto vs Full
+    name: Virtual 4K Auto/Full and matching 1080p
     runs-on: ubuntu-24.04
     container:
       image: debian:13-slim

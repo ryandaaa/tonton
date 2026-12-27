@@ -32,5 +32,22 @@ dbus-run-session -- sh -eu -c '
     cat "$TONTON_HIGHRES_WORK/$mode.log"
     grep -q "^HIGHRES_BENCH_RESULT " "$TONTON_HIGHRES_WORK/$mode.log" || failed=1
   done
-  [ "$failed" -eq 0 ] || { cat "$TONTON_HIGHRES_WORK/weston.log"; exit 1; }
+  # Same source and 1080p raster on a matching virtual display. This
+  # separates the presentation/upscale cost from 4K source decode.
+  kill "$wm" 2>/dev/null || true
+  wait "$wm" 2>/dev/null || true
+  weston --backend=headless --renderer=pixman --shell=desktop --socket=tonton-highres-1080 --width=1920 --height=1080 --idle-time=0 --no-config --log="$TONTON_HIGHRES_WORK/weston-1080.log" &
+  wm=$!
+  for _ in $(seq 1 50); do
+    [ ! -S "$XDG_RUNTIME_DIR/tonton-highres-1080" ] || break
+    if ! kill -0 "$wm" 2>/dev/null; then cat "$TONTON_HIGHRES_WORK/weston-1080.log"; exit 1; fi
+    sleep .2
+  done
+  test -S "$XDG_RUNTIME_DIR/tonton-highres-1080" || { cat "$TONTON_HIGHRES_WORK/weston-1080.log"; exit 1; }
+  export WAYLAND_DISPLAY=tonton-highres-1080
+  mkdir -p "$TONTON_HIGHRES_WORK/config-auto1080" "$TONTON_HIGHRES_WORK/cache-auto1080"
+  env XDG_CONFIG_HOME="$TONTON_HIGHRES_WORK/config-auto1080" XDG_CACHE_HOME="$TONTON_HIGHRES_WORK/cache-auto1080" TONTON_NATIVE_HIGHRES_BENCH=auto1080 timeout 90 "$TONTON_HIGHRES_WORK/root/usr/bin/tonton" "$TONTON_HIGHRES_WORK/4k.mp4" >"$TONTON_HIGHRES_WORK/auto1080.log" 2>&1 || failed=1
+  cat "$TONTON_HIGHRES_WORK/auto1080.log"
+  grep -q "^HIGHRES_BENCH_RESULT " "$TONTON_HIGHRES_WORK/auto1080.log" || failed=1
+  [ "$failed" -eq 0 ] || { cat "$TONTON_HIGHRES_WORK/weston.log" "$TONTON_HIGHRES_WORK/weston-1080.log"; exit 1; }
 '
