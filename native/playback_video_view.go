@@ -114,19 +114,32 @@ func (s screen) videoAspectMenu() {
 	}
 }
 
+// The same preference drives Settings, the live native menu, and the next
+// decoder. Keep Auto as the backward-compatible default for old profiles.
+func (a *app) selectRenderQuality(mode int) bool {
+	if mode < videoQualityAuto || mode > videoQualityFull {
+		return false
+	}
+	if p, ok := a.p.(videoQualityControls); ok && !p.SetRenderQuality(mode) {
+		return false
+	}
+	a.RenderQuality = mode
+	a.save()
+	return true
+}
+
 func (s screen) videoQualityMenu() {
 	a := s.app
-	p, ok := a.p.(videoQualityControls)
+	player := a.p
+	p, ok := player.(videoQualityControls)
 	if !ok {
 		return
 	}
 	s.menuRow("Back", func() { a.popup("Video view", "", a.x, a.y) })
 	for i, label := range videoQualityNames {
 		s.trackRow("quality:"+strconv.Itoa(i), label, p.RenderQuality() == i, func() {
-			if !p.SetRenderQuality(i) {
+			if a.p != player || !a.selectRenderQuality(i) {
 				a.notice = "Resolution unavailable."
-			} else {
-				a.renderQuality = i
 			}
 		})
 	}

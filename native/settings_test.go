@@ -66,3 +66,30 @@ func TestScaleLimitedByWindow(t *testing.T) {
 		t.Fatal("small window scale", zoom)
 	}
 }
+
+func TestRenderQualityPreferenceRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	a := newApp(dir)
+	if a.RenderQuality != videoQualityAuto || !a.selectRenderQuality(videoQualityFull) || a.selectRenderQuality(-1) {
+		t.Fatal("wrong resolution default or validation")
+	}
+	restored := newApp(dir)
+	if restored.RenderQuality != videoQualityFull || !restored.selectRenderQuality(videoQualityAuto) {
+		t.Fatal("resolution preference not saved")
+	}
+	if got := newApp(dir).RenderQuality; got != videoQualityAuto {
+		t.Fatal("Auto resolution reset not saved", got)
+	}
+	if advancedPlaybackAvailable() {
+		restored.PlaybackBackend = "Advanced"
+		restored.nav("Settings")
+		tt := ui.NewTester(restored.view, 1400, 920)
+		if err := tt.Click("Performance (up to 720p)"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if restored.RenderQuality != videoQualityPerformance {
+			t.Fatal("settings preference did not update")
+		}
+	}
+}

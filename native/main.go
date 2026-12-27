@@ -42,6 +42,7 @@ type state struct {
 	ThemeMode                          string
 	PlaybackBackend                    string
 	HardwareDecode                     string
+	RenderQuality                      int `json:"RenderQuality,omitempty"`
 	SubStyle                           subtitleAppearance
 	Zoom                               float32
 	ReducedMotion                      bool
@@ -76,7 +77,6 @@ type app struct {
 	seek                                                                                    float64
 	last, motion                                                                            time.Time
 	lastAudibleVolume                                                                       float64
-	renderQuality                                                                           int
 	show, opened, scan, rescan, full, loaded                                                bool
 	x, y, mx, my                                                                            float32
 	offset, limit, lead                                                                     int
@@ -319,8 +319,8 @@ func (a *app) openVideoChecked(k, path string, verify func() error, reject func(
 	a.stop()
 	a.retry, a.notice = "", ""
 	a.p = next
-	if p, ok := next.(videoQualityControls); ok && a.renderQuality != videoQualityAuto {
-		p.SetRenderQuality(a.renderQuality)
+	if p, ok := next.(videoQualityControls); ok && a.RenderQuality != videoQualityAuto {
+		p.SetRenderQuality(a.RenderQuality)
 	}
 	if a.win != nil {
 		if p, ok := next.(frameNoticePlayer); ok {

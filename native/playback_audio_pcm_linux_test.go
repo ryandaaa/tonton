@@ -472,6 +472,68 @@ func TestAudioOutputPCM(t *testing.T) {
 	}
 	verifyPulseTone(t, "unmute restored marker B on sink A", pserver, true, pulseMarkerB)
 
+	// Simulate removal of the explicitly selected private output. The test
+	// never touches a host sink, nor assumes that an OS won't independently
+	// reroute its audio. Verify the list updates and the user can recover
+	// actual PCM using the native Default menu without reopening the film.
+	if !outputs.SelectAudioOutput(idB) {
+		t.Fatal("select disposable output before removal")
+	}
+	matrixWait(t, a, tt, 5*time.Second, "disposable route B selected", func() bool {
+		return outputs.RequestedAudioOutput() == idB && outputs.AudioOutputDriver() == "pulse"
+	})
+	verifyPulseInput(t, pserver, "tonton_pcm_b")
+	moduleB := ""
+	for _, row := range strings.Split(string(pserver.pactl(t, "list", "short", "modules")), "\n") {
+		fields := strings.Fields(row)
+		if len(fields) >= 3 && fields[1] == "module-null-sink" && strings.Contains(row, "sink_name=tonton_pcm_b ") {
+			moduleB = fields[0]
+			break
+		}
+	}
+	if moduleB == "" {
+		t.Fatal("could not identify private sink B module")
+	}
+	pserver.pactl(t, "unload-module", moduleB)
+	matrixWait(t, a, tt, 8*time.Second, "removed output absent from discovered list", func() bool {
+		return !audioOutputListed(outputs.AudioOutputs(), idB)
+	})
+	if outputs.SelectAudioOutput(idB) {
+		t.Fatal("removed output still accepted")
+	}
+	a.popup("Audio output list", "", 620, 220)
+	tt.Advance(250 * time.Millisecond)
+	if outputs.RequestedAudioOutput() == idB && !strings.Contains(strings.Join(tt.Texts(), " "), "Selected output is no longer available") {
+		t.Fatal("missing recovery hint for explicitly removed output")
+	}
+	if err := tt.Click("Default"); err != nil {
+		t.Fatal("recover through native Default menu", err)
+	}
+	matrixWait(t, a, tt, 8*time.Second, "Default route after removal", func() bool {
+		return outputs.RequestedAudioOutput() == "auto" && outputs.AudioOutputDriver() == "pulse"
+	})
+	verifyPulseInput(t, pserver, "tonton_pcm_a")
+	time.Sleep(350 * time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	recovered, captureErr := pserver.monitor(ctx, "tonton_pcm_a")
+	cancel()
+	t.Logf("removed output recovered on private sink A: RMS %.1f marker B %.1f", recovered.RMS, recovered.B)
+	if captureErr != nil || recovered.RMS < 150 || recovered.B < 120 || recovered.B < 8*max(1, recovered.A, recovered.External) {
+		t.Fatalf("no actual recovered PCM: %+v %v", recovered, captureErr)
+	}
+	pserver.pactl(t, "load-module", "module-null-sink", "sink_name=tonton_pcm_b", "sink_properties=device.description=Tonton-PCM-B", "rate=48000", "channels=2")
+	matrixWait(t, a, tt, 8*time.Second, "reconnected private sink rediscovered", func() bool {
+		return audioOutputListed(outputs.AudioOutputs(), idB)
+	})
+	if !outputs.SelectAudioOutput(idB) {
+		t.Fatal("reconnected output not selectable")
+	}
+	matrixWait(t, a, tt, 8*time.Second, "reconnected private route B", func() bool {
+		return outputs.RequestedAudioOutput() == idB && outputs.AudioOutputDriver() == "pulse"
+	})
+	verifyPulseInput(t, pserver, "tonton_pcm_b")
+	verifyPulseTone(t, "reconnected sink B", pserver, false, pulseMarkerB)
+
 	if a.p != player || !player.Playing() || a.temp != "" {
 		t.Fatal("output/track switch recreated player or temporary media")
 	}

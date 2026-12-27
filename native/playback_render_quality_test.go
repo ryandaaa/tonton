@@ -97,7 +97,18 @@ func TestAdvancedResolutionMenu(t *testing.T) {
 		t.Fatal("full quality not selected")
 	}
 	click("Performance (up to 720p)")
-	if p.RenderQuality() != videoQualityPerformance {
+	if p.RenderQuality() != videoQualityPerformance || a.RenderQuality != videoQualityPerformance {
 		t.Fatal("performance quality not selected")
+	}
+	path := a.now
+	a.stop()
+	reopened := newApp(d)
+	defer reopened.stop()
+	if reopened.RenderQuality != videoQualityPerformance || !reopened.openVideo(path, path) {
+		t.Fatalf("quality not retained across restart: %d %s", reopened.RenderQuality, reopened.notice)
+	}
+	got, ok := reopened.p.(videoQualityControls)
+	if !ok || got.RenderQuality() != videoQualityPerformance {
+		t.Fatal("persisted resolution was not applied to new decoder")
 	}
 }

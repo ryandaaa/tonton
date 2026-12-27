@@ -82,6 +82,16 @@ func (s screen) settings() {
 				s.option("Auto", a.HardwareDecode == "Auto", func() { a.HardwareDecode = "Auto"; a.save() })
 				s.option("Off", a.HardwareDecode == "Off", func() { a.HardwareDecode = "Off"; a.save() })
 			})
+			s.txt("Resolution", 15).TextColor(s.mut)
+			ui.Row(c).Wrap().Gap(8).Children(func() {
+				for mode, label := range videoQualityNames {
+					s.option(label, a.RenderQuality == mode, func() {
+						if !a.selectRenderQuality(mode) {
+							a.notice = "Resolution unavailable."
+						}
+					})
+				}
+			})
 		}
 		s.txt("Default speed", 15).TextColor(s.mut)
 		ui.Row(c).Wrap().Gap(8).Children(func() {

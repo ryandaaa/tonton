@@ -137,6 +137,9 @@ func normalizeState(s state) (state, error) {
 	if s.HardwareDecode != "Auto" && s.HardwareDecode != "Off" {
 		return state{}, errStateFuture
 	}
+	if s.RenderQuality < videoQualityAuto || s.RenderQuality > videoQualityFull {
+		return state{}, errStateFuture
+	}
 	if !stateFinite(float64(s.Zoom)) || s.Zoom != 0 && (s.Zoom < .75 || s.Zoom > 2) {
 		return state{}, errors.New("invalid zoom")
 	}
