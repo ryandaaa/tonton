@@ -1,0 +1,847 @@
+//go:build linux && (amd64 || arm64)
+
+package main
+
+import (
+	"errors"
+	"fmt"
+	"image"
+	"math"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+	"unicode"
+	"unsafe"
+
+	"github.com/ebitengine/purego"
+	"github.com/egoist/mygo/ui"
+)
+
+// Binding to libmpv's documented client and software render APIs (2.x).
+// A render worker owns the render context; a separate control worker owns
+// commands/events. All cross-worker state consists of immutable snapshots,
+// bounded queues and a latest-frame mailbox.
+type mpvAPI struct {
+	create         func() uintptr
+	initialize     func(uintptr) int32
+	terminate      func(uintptr)
+	option         func(uintptr, string, string) int32
+	command        func(uintptr, uint64, **byte) int32
+	property       func(uintptr, string, int32, unsafe.Pointer) int32
+	stringProperty func(uintptr, string) *byte
+	free           func(unsafe.Pointer)
+	errorString    func(int32) *byte
+	waitEvent      func(uintptr, float64) *mpvEvent
+	setWake        func(uintptr, uintptr, uintptr)
+	renderCreate   func(*uintptr, uintptr, *mpvRenderParam) int32
+	renderUpdate   func(uintptr) uint64
+	render         func(uintptr, *mpvRenderParam) int32
+	renderWake     func(uintptr, uintptr, uintptr)
+	renderFree     func(uintptr)
+	apiVersion     func() uint64
+}
+type mpvEvent struct {
+	id, errorCode int32
+	reply         uint64
+	data          unsafe.Pointer
+}
+type mpvEnd struct{ reason, errorCode int32 }
+type mpvRenderParam struct {
+	kind int32
+	_    int32
+	data unsafe.Pointer
+}
+
+const (
+	mpvNone            = 0
+	mpvShutdown        = 1
+	mpvCommandReply    = 5
+	mpvEndFile         = 7
+	mpvFileLoaded      = 8
+	mpvPlaybackRestart = 21
+	mpvFormatFlag      = 3
+	mpvFormatInt       = 4
+	mpvFormatDouble    = 5
+	mpvRenderAPI       = 1
+	mpvRenderBlock     = 12
+	mpvRenderSize      = 17
+	mpvRenderFormat    = 18
+	mpvRenderStride    = 19
+	mpvRenderPointer   = 20
+)
+
+var mpvLoader struct {
+	once sync.Once
+	api  *mpvAPI
+	err  error
+}
+
+func loadMPV() (*mpvAPI, error) {
+	mpvLoader.once.Do(func() {
+		lib, err := purego.Dlopen("libmpv.so.2", purego.RTLD_NOW|purego.RTLD_LOCAL)
+		if err != nil {
+			mpvLoader.err = fmt.Errorf("%w: install libmpv2", errAdvancedUnavailable)
+			return
+		}
+		a := &mpvAPI{}
+		bindings := []struct {
+			name string
+			to   any
+		}{
+			{"mpv_create", &a.create}, {"mpv_initialize", &a.initialize}, {"mpv_terminate_destroy", &a.terminate},
+			{"mpv_set_option_string", &a.option}, {"mpv_command_async", &a.command}, {"mpv_get_property", &a.property},
+			{"mpv_get_property_string", &a.stringProperty}, {"mpv_free", &a.free}, {"mpv_error_string", &a.errorString},
+			{"mpv_wait_event", &a.waitEvent}, {"mpv_set_wakeup_callback", &a.setWake},
+			{"mpv_render_context_create", &a.renderCreate}, {"mpv_render_context_update", &a.renderUpdate},
+			{"mpv_render_context_render", &a.render}, {"mpv_render_context_set_update_callback", &a.renderWake},
+			{"mpv_render_context_free", &a.renderFree}, {"mpv_client_api_version", &a.apiVersion},
+		}
+		for _, b := range bindings {
+			fn, e := purego.Dlsym(lib, b.name)
+			if e != nil {
+				mpvLoader.err = fmt.Errorf("%w: incompatible libmpv", errAdvancedUnavailable)
+				_ = purego.Dlclose(lib)
+				return
+			}
+			purego.RegisterFunc(b.to, fn)
+		}
+		if a.apiVersion()>>16 != 2 {
+			mpvLoader.err = fmt.Errorf("%w: unsupported libmpv ABI", errAdvancedUnavailable)
+			_ = purego.Dlclose(lib)
+			return
+		}
+		// Hold the library loaded for this process to keep native trampolines
+		// valid; individual players still free all handles and contexts.
+		mpvLoader.api = a
+	})
+	return mpvLoader.api, mpvLoader.err
+}
+func advancedPlaybackAvailable() bool { a, e := loadMPV(); return a != nil && e == nil }
+
+func mpvCString(p *byte, maxLen int) string {
+	if p == nil {
+		return ""
+	}
+	b := make([]byte, 0, min(maxLen, 128))
+	for i := 0; i < maxLen; i++ {
+		v := *(*byte)(unsafe.Add(unsafe.Pointer(p), i))
+		if v == 0 {
+			break
+		}
+		b = append(b, v)
+	}
+	return strings.ToValidUTF8(string(b), "")
+}
+func mpvLabel(s string) string {
+	s = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, strings.TrimSpace(s))
+	r := []rune(s)
+	if len(r) > 120 {
+		r = r[:120]
+	}
+	return string(r)
+}
+func (a *mpvAPI) err(code int32) error {
+	if code >= 0 {
+		return nil
+	}
+	return fmt.Errorf("mpv: %s (%d)", mpvLabel(mpvCString(a.errorString(code), 256)), code)
+}
+func (a *mpvAPI) num(h uintptr, name string) float64 {
+	var v float64
+	if a.property(h, name, mpvFormatDouble, unsafe.Pointer(&v)) < 0 || math.IsNaN(v) || math.IsInf(v, 0) {
+		return 0
+	}
+	return v
+}
+func (a *mpvAPI) integer(h uintptr, name string) int64 {
+	var v int64
+	if a.property(h, name, mpvFormatInt, unsafe.Pointer(&v)) < 0 {
+		return 0
+	}
+	return v
+}
+func (a *mpvAPI) optionalCounter(h uintptr, name string) int64 {
+	var v int64
+	if a.property(h, name, mpvFormatInt, unsafe.Pointer(&v)) < 0 || v < 0 {
+		return -1
+	}
+	return v
+}
+func (a *mpvAPI) flag(h uintptr, name string) bool {
+	var v int32
+	return a.property(h, name, mpvFormatFlag, unsafe.Pointer(&v)) >= 0 && v != 0
+}
+func (a *mpvAPI) str(h uintptr, name string) string {
+	p := a.stringProperty(h, name)
+	if p == nil {
+		return ""
+	}
+	defer a.free(unsafe.Pointer(p))
+	return mpvCString(p, 4096)
+}
+func (a *mpvAPI) enqueue(h uintptr, reply uint64, args []string) error {
+	if len(args) == 0 || len(args) > 32 {
+		return errors.New("invalid playback command")
+	}
+	storage := make([][]byte, len(args))
+	argv := make([]*byte, len(args)+1)
+	for i, arg := range args {
+		if len(arg) > 16384 || strings.ContainsRune(arg, 0) {
+			return errors.New("invalid playback argument")
+		}
+		storage[i] = append([]byte(arg), 0)
+		argv[i] = &storage[i][0]
+	}
+	code := a.command(h, reply, &argv[0])
+	runtime.KeepAlive(storage)
+	runtime.KeepAlive(argv)
+	return a.err(code)
+}
+
+// Native callback wakes are nonblocking and use integer handles, never Go
+// pointers as native user data. One permanent trampoline serves every player.
+var mpvWakeRegistry sync.Map
+var mpvWakeID atomic.Uint64
+var mpvWakeOnce sync.Once
+var mpvWakeCallback uintptr
+
+func mpvRegisterWake(ch chan struct{}) (uintptr, uintptr) {
+	mpvWakeOnce.Do(func() {
+		mpvWakeCallback = purego.NewCallback(func(token uintptr) {
+			if v, ok := mpvWakeRegistry.Load(token); ok {
+				select {
+				case v.(chan struct{}) <- struct{}{}:
+				default:
+				}
+			}
+		})
+	})
+	id := uintptr(mpvWakeID.Add(1))
+	mpvWakeRegistry.Store(id, ch)
+	return mpvWakeCallback, id
+}
+
+type mpvSnapshot struct {
+	pos, dur                                                      time.Duration
+	width, height                                                 int
+	ready, ended                                                  bool
+	err, notice                                                   string
+	tracks                                                        []mediaTrack
+	audioDelay, subtitleDelay, subtitleFontSize, subtitlePosition float64
+	subtitleEncoding, subtitleOverride, hwdecCurrent              string
+	decoderDrops, outputDrops                                     int64
+}
+type mpvAction struct {
+	coalesce, description string
+	args                  []string
+}
+type mpvPlayer struct {
+	api                                                            *mpvAPI
+	handle, renderer                                               uintptr
+	stop, done, renderDone, commandWake, renderSignal, eventSignal chan struct{}
+	closeOnce                                                      sync.Once
+	closing, wantedPause, frameReady                               atomic.Bool
+	target                                                         atomic.Uint64
+	snapshot                                                       atomic.Pointer[mpvSnapshot]
+	actionMu                                                       sync.Mutex
+	actions                                                        []mpvAction
+	frameMu                                                        sync.Mutex
+	latest, displayed                                              *image.RGBA
+	freeFrames                                                     []*image.RGBA
+	bitmap                                                         *ui.Bitmap // main/UI thread only
+	frameCount                                                     atomic.Uint64
+	originalAudio                                                  atomic.Int64
+	uiReplaced                                                     atomic.Uint64
+}
+
+func openAdvancedPlayback(path string, remote bool, hardware string) (playbackPlayer, error) {
+	a, err := loadMPV()
+	if err != nil {
+		return nil, err
+	}
+	if !remote {
+		abs, e := filepath.Abs(path)
+		if e != nil {
+			return nil, e
+		}
+		st, e := os.Stat(abs)
+		if e != nil {
+			return nil, e
+		}
+		if !st.Mode().IsRegular() {
+			return nil, errors.New("video is not a regular file")
+		}
+		path = abs
+	}
+	h := a.create()
+	if h == 0 {
+		return nil, errors.New("mpv could not create a player")
+	}
+	failed := true
+	defer func() {
+		if failed {
+			a.terminate(h)
+		}
+	}()
+	hwdec := "auto-copy"
+	if hardware == "Off" || os.Getenv("TONTON_MPV_NULL_AUDIO") == "1" {
+		hwdec = "no"
+	}
+	options := [][2]string{{"config", "no"}, {"load-scripts", "no"}, {"ytdl", "no"}, {"input-default-bindings", "no"}, {"input-vo-keyboard", "no"}, {"osc", "no"}, {"terminal", "no"}, {"vo", "libmpv"}, {"idle", "yes"}, {"keep-open", "no"}, {"pause", "yes"}, {"audio-display", "no"}, {"sub-auto", "no"}, {"audio-file-auto", "no"}, {"hwdec", hwdec}, {"network-timeout", "15"}, {"load-unsafe-playlists", "no"}}
+	allow := "file,crypto,data"
+	if remote {
+		allow = "http,https,tcp,tls,crypto,data"
+	}
+	options = append(options, [2]string{"demuxer-lavf-o", `protocol_whitelist="` + allow + `"`})
+	// Null output is explicitly a test facility, never the normal setting.
+	if os.Getenv("TONTON_MPV_NULL_AUDIO") == "1" {
+		options = append(options, [2]string{"ao", "null"})
+	}
+	for _, o := range options {
+		if e := a.err(a.option(h, o[0], o[1])); e != nil {
+			return nil, fmt.Errorf("mpv option %s: %w", o[0], e)
+		}
+	}
+	if e := a.err(a.initialize(h)); e != nil {
+		return nil, e
+	}
+	apiType := []byte{'s', 'w', 0}
+	params := []mpvRenderParam{{kind: mpvRenderAPI, data: unsafe.Pointer(&apiType[0])}, {}}
+	var renderer uintptr
+	err = a.err(a.renderCreate(&renderer, h, &params[0]))
+	runtime.KeepAlive(apiType)
+	runtime.KeepAlive(params)
+	if err != nil {
+		return nil, err
+	}
+	p := &mpvPlayer{api: a, handle: h, renderer: renderer, stop: make(chan struct{}), done: make(chan struct{}), renderDone: make(chan struct{}), commandWake: make(chan struct{}, 1), renderSignal: make(chan struct{}, 1), eventSignal: make(chan struct{}, 1)}
+	p.target.Store(uint64(640)<<32 | 360)
+	p.wantedPause.Store(true)
+	p.snapshot.Store(&mpvSnapshot{})
+	cb, renderID := mpvRegisterWake(p.renderSignal)
+	a.renderWake(renderer, cb, renderID)
+	cb, eventID := mpvRegisterWake(p.eventSignal)
+	a.setWake(h, cb, eventID)
+	failed = false
+	go p.renderLoop(renderID)
+	go p.controlLoop(path, eventID, remote)
+	return p, nil
+}
+func (p *mpvPlayer) state() *mpvSnapshot {
+	if s := p.snapshot.Load(); s != nil {
+		return s
+	}
+	return &mpvSnapshot{}
+}
+func (p *mpvPlayer) queueAction(action mpvAction) bool {
+	if p.closing.Load() {
+		return false
+	}
+	p.actionMu.Lock()
+	defer p.actionMu.Unlock()
+	if p.closing.Load() {
+		return false
+	}
+	if action.coalesce != "" {
+		// Replace older pending transport requests; append to preserve order
+		// relative to independent track changes.
+		for i := len(p.actions) - 1; i >= 0; i-- {
+			if p.actions[i].coalesce == action.coalesce {
+				p.actions = append(p.actions[:i], p.actions[i+1:]...)
+				break
+			}
+		}
+	}
+	if len(p.actions) >= 64 {
+		return false
+	}
+	p.actions = append(p.actions, action)
+	select {
+	case p.commandWake <- struct{}{}:
+	default:
+	}
+	return true
+}
+func (p *mpvPlayer) batch() []mpvAction {
+	p.actionMu.Lock()
+	defer p.actionMu.Unlock()
+	v := p.actions
+	p.actions = nil
+	return v
+}
+func (p *mpvPlayer) set(name, val, description string) bool {
+	return p.queueAction(mpvAction{coalesce: name, description: description, args: []string{"set", name, val}})
+}
+func decimal(v float64) string { return strconv.FormatFloat(v, 'f', 6, 64) }
+func (p *mpvPlayer) Play() {
+	if p.set("pause", "no", "Playback") {
+		p.wantedPause.Store(false)
+	}
+}
+func (p *mpvPlayer) Pause() {
+	if p.set("pause", "yes", "Pause") {
+		p.wantedPause.Store(true)
+	}
+}
+func (p *mpvPlayer) Playing() bool {
+	s := p.state()
+	return !p.closing.Load() && !p.wantedPause.Load() && !s.ended && s.err == ""
+}
+func (p *mpvPlayer) Ready() bool {
+	s := p.state()
+	return s.ready && s.width > 0 && s.height > 0 && p.frameReady.Load() && !p.closing.Load()
+}
+func (p *mpvPlayer) Ended() bool { return p.state().ended }
+func (p *mpvPlayer) Err() error {
+	if e := p.state().err; e != "" {
+		return errors.New(e)
+	}
+	return nil
+}
+func (p *mpvPlayer) Size() (int, int)        { s := p.state(); return s.width, s.height }
+func (p *mpvPlayer) Position() time.Duration { return p.state().pos }
+func (p *mpvPlayer) Duration() time.Duration { return p.state().dur }
+func (p *mpvPlayer) Seek(position time.Duration) {
+	v := max(position, 0)
+	if d := p.Duration(); d > 0 {
+		v = min(v, d)
+	}
+	p.queueAction(mpvAction{coalesce: "seek", description: "Seek", args: []string{"seek", decimal(v.Seconds()), "absolute+exact"}})
+}
+func (p *mpvPlayer) SetRate(rate float64) {
+	if !math.IsNaN(rate) && !math.IsInf(rate, 0) {
+		p.set("speed", decimal(max(.25, min(rate, 4))), "Speed")
+	}
+}
+func (p *mpvPlayer) SetVolume(volume float64) {
+	if !math.IsNaN(volume) && !math.IsInf(volume, 0) {
+		p.set("volume", decimal(100*max(0, min(volume, 1))), "Volume")
+	}
+}
+func (p *mpvPlayer) Close() {
+	p.closeOnce.Do(func() { p.closing.Store(true); close(p.stop) })
+	// Bound the time the UI may wait even on a wedged network source.
+	// The workers retain ownership until their native teardown finishes.
+	select {
+	case <-p.done:
+	case <-time.After(250 * time.Millisecond):
+	}
+}
+func seconds(v float64) time.Duration {
+	if v <= 0 || v > 365*24*3600 {
+		return 0
+	}
+	return time.Duration(v * float64(time.Second))
+}
+
+func (p *mpvPlayer) controlLoop(path string, wakeID uintptr, remote bool) {
+	a, h := p.api, p.handle
+	defer func() {
+		p.closeOnce.Do(func() { p.closing.Store(true); close(p.stop) })
+		a.setWake(h, 0, 0)
+		mpvWakeRegistry.Delete(wakeID)
+		<-p.renderDone // render context must be freed before the mpv core.
+		a.terminate(h)
+		close(p.done)
+	}()
+	var seq uint64
+	outstanding := map[uint64]string{}
+	var state mpvSnapshot
+	state.decoderDrops, state.outputDrops = -1, -1
+	started := time.Now()
+	openingLimit := 15 * time.Second
+	if remote {
+		openingLimit = 30 * time.Second
+	}
+	publish := func() { copyState := state; p.snapshot.Store(&copyState) }
+	send := func(action mpvAction) {
+		if len(outstanding) >= 128 {
+			state.notice = "Playback is busy; retry the action."
+			return
+		}
+		seq++
+		if e := a.enqueue(h, seq, action.args); e != nil {
+			if action.description == "Open video" {
+				state.err = e.Error()
+			} else {
+				state.notice = action.description + " failed: " + e.Error()
+			}
+			return
+		}
+		outstanding[seq] = action.description
+	}
+	send(mpvAction{description: "Open video", args: []string{"loadfile", path, "replace"}})
+	publish()
+	ticker := time.NewTicker(40 * time.Millisecond)
+	defer ticker.Stop()
+	nextTracks := time.Time{}
+	for {
+		select {
+		case <-p.stop:
+			return
+		case <-p.commandWake:
+			for _, cmd := range p.batch() {
+				send(cmd)
+			}
+		case <-p.eventSignal:
+		case <-ticker.C:
+			// Poll even without events: property reads reflect actual decoder
+			// progress rather than optimistically reporting requested seeks.
+		}
+		for n := 0; n < 256; n++ {
+			ev := a.waitEvent(h, 0)
+			if ev == nil || ev.id == mpvNone {
+				break
+			}
+			switch ev.id {
+			case mpvShutdown:
+				state.ended = true
+				publish()
+				return
+			case mpvCommandReply:
+				desc := outstanding[ev.reply]
+				delete(outstanding, ev.reply)
+				if ev.errorCode < 0 {
+					if desc == "Open video" {
+						state.err = a.err(ev.errorCode).Error()
+					} else if desc != "" {
+						state.notice = desc + " failed: " + a.err(ev.errorCode).Error()
+					}
+				} else if desc == "Add audio" || desc == "Add subtitles" {
+					state.notice = desc + " ready."
+				}
+				nextTracks = time.Time{}
+			case mpvEndFile:
+				if ev.data != nil {
+					end := (*mpvEnd)(ev.data)
+					if end.reason == 4 {
+						if e := a.err(end.errorCode); e != nil {
+							state.err = e.Error()
+						} else {
+							state.err = "mpv: playback failed"
+						}
+					} else if end.reason == 0 {
+						state.ended = true
+					}
+				}
+			case mpvFileLoaded:
+				state.ended = false
+				state.ready = true
+				nextTracks = time.Time{}
+			case mpvPlaybackRestart:
+				nextTracks = time.Time{}
+			}
+		}
+		if state.err == "" && !p.frameReady.Load() && time.Since(started) > openingLimit {
+			state.err = "mpv: no decoded video frame before opening timeout"
+		}
+		if state.ready {
+			state.pos = seconds(a.num(h, "time-pos"))
+			state.dur = seconds(a.num(h, "duration"))
+			state.width = int(a.integer(h, "video-params/w"))
+			state.height = int(a.integer(h, "video-params/h"))
+			if a.flag(h, "eof-reached") {
+				state.ended = true
+			}
+			if time.Now().After(nextTracks) {
+				state.tracks = readMPVTracks(a, h)
+				state.audioDelay = a.num(h, "audio-delay")
+				state.subtitleDelay = a.num(h, "sub-delay")
+				state.subtitleFontSize = a.num(h, "sub-font-size")
+				state.subtitlePosition = a.num(h, "sub-pos")
+				state.subtitleEncoding = mpvLabel(a.str(h, "sub-codepage"))
+				state.subtitleOverride = mpvLabel(a.str(h, "sub-ass-override"))
+				state.hwdecCurrent = mpvLabel(a.str(h, "hwdec-current"))
+				state.decoderDrops = a.optionalCounter(h, "decoder-frame-drop-count")
+				state.outputDrops = a.optionalCounter(h, "frame-drop-count")
+				nextTracks = time.Now().Add(400 * time.Millisecond)
+			}
+		}
+		publish()
+	}
+}
+func readMPVTracks(a *mpvAPI, h uintptr) []mediaTrack {
+	n := int(min(128, max(0, a.integer(h, "track-list/count"))))
+	tracks := make([]mediaTrack, 0, n)
+	for i := 0; i < n; i++ {
+		prefix := "track-list/" + strconv.Itoa(i) + "/"
+		kind := a.str(h, prefix+"type")
+		if kind != "audio" && kind != "sub" {
+			continue
+		}
+		id := a.integer(h, prefix+"id")
+		if id <= 0 {
+			continue
+		}
+		tracks = append(tracks, mediaTrack{ID: id, Kind: kind, Title: mpvLabel(a.str(h, prefix+"title")), Language: mpvLabel(a.str(h, prefix+"lang")), Codec: mpvLabel(a.str(h, prefix+"codec")), Selected: a.flag(h, prefix+"selected"), External: a.flag(h, prefix+"external")})
+	}
+	return tracks
+}
+func (p *mpvPlayer) Tracks() []mediaTrack { return p.state().tracks }
+func (p *mpvPlayer) Diagnostics() playbackDiagnostics {
+	state := p.state()
+	hw := state.hwdecCurrent
+	if hw == "no" {
+		hw = "Software"
+	} else if hw == "" {
+		hw = "Not reported"
+	}
+	return playbackDiagnostics{Engine: "libmpv", Renderer: "Software surface", Hardware: hw, DecodedDrops: state.decoderDrops, OutputDrops: state.outputDrops, Rendered: p.frameCount.Load(), UIReplaced: p.uiReplaced.Load()}
+}
+func (p *mpvPlayer) LastNotice() string { return p.state().notice }
+func (p *mpvPlayer) SelectTrack(kind string, id int64) bool {
+	prop := ""
+	switch kind {
+	case "audio":
+		prop = "aid"
+	case "sub":
+		prop = "sid"
+	default:
+		return false
+	}
+	if id == 0 {
+		return p.set(prop, "no", "Disable "+kind)
+	}
+	for _, track := range p.Tracks() {
+		if track.Kind == kind && track.ID == id {
+			return p.set(prop, strconv.FormatInt(id, 10), "Select "+kind)
+		}
+	}
+	return false
+}
+func mediaFile(path string) (string, bool) {
+	abs, e := filepath.Abs(path)
+	if e != nil {
+		return "", false
+	}
+	s, e := os.Stat(abs)
+	return abs, e == nil && s.Mode().IsRegular()
+}
+func (p *mpvPlayer) AddExternalAudio(path string) bool {
+	abs, ok := mediaFile(path)
+	if !ok || !allowedExternalAudio(abs) {
+		return false
+	}
+	for _, tr := range p.Tracks() {
+		if tr.Kind == "audio" && tr.Selected && !tr.External {
+			p.originalAudio.Store(tr.ID)
+		}
+	}
+	return p.queueAction(mpvAction{description: "Add audio", args: []string{"audio-add", abs, "select"}})
+}
+func (p *mpvPlayer) AddExternalSubtitle(path string) bool {
+	abs, ok := mediaFile(path)
+	if !ok {
+		return false
+	}
+	st, e := os.Stat(abs)
+	if e != nil || st.Size() > 8<<20 {
+		return false
+	}
+	switch strings.ToLower(filepath.Ext(abs)) {
+	case ".srt", ".vtt", ".ass", ".ssa":
+	default:
+		return false
+	}
+	return p.queueAction(mpvAction{description: "Add subtitles", args: []string{"sub-add", abs, "select"}})
+}
+func allowedExternalAudio(path string) bool {
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".wav", ".mp3", ".flac", ".aac", ".m4a", ".ogg", ".opus", ".ac3", ".eac3", ".dts", ".ape", ".aiff", ".aif", ".mka", ".mkv", ".webm", ".mp4", ".mov", ".wma":
+		return true
+	}
+	return false
+}
+func (p *mpvPlayer) OriginalAudio() bool {
+	id := p.originalAudio.Load()
+	first := int64(0)
+	found := false
+	for _, tr := range p.Tracks() {
+		if tr.Kind == "audio" && !tr.External {
+			if first == 0 {
+				first = tr.ID
+			}
+			if tr.ID == id {
+				found = true
+			}
+		}
+	}
+	if !found {
+		id = first
+	}
+	return p.SelectTrack("audio", id)
+}
+func (p *mpvPlayer) AudioDelay(v float64) bool {
+	return !math.IsNaN(v) && !math.IsInf(v, 0) && p.set("audio-delay", decimal(max(-30, min(30, v))), "Audio delay")
+}
+func (p *mpvPlayer) SubtitleDelay(v float64) bool {
+	return !math.IsNaN(v) && !math.IsInf(v, 0) && p.set("sub-delay", decimal(max(-30, min(30, v))), "Subtitle delay")
+}
+func (p *mpvPlayer) SubtitleAppearance(v subtitleAppearance) bool {
+	// Preserve ASS styles unless the user explicitly enables overrides.
+	override := "no"
+	if v.OverrideASS {
+		override = "force"
+	}
+	settings := [][2]string{{"sub-ass-override", override}, {"sub-font-size", strconv.Itoa(max(18, min(80, v.Size)))}, {"sub-pos", strconv.Itoa(max(0, min(100, v.Position)))}, {"sub-color", v.Color}, {"sub-back-color", v.Background}, {"sub-codepage", v.Encoding}}
+	for _, pair := range settings {
+		if pair[1] != "" && !p.set(pair[0], pair[1], "Subtitle appearance") {
+			return false
+		}
+	}
+	if v.Encoding != "" && v.Encoding != p.state().subtitleEncoding {
+		for _, tr := range p.Tracks() {
+			if tr.Kind == "sub" && tr.Selected && tr.External {
+				p.queueAction(mpvAction{coalesce: "subtitle-reload", description: "Reload subtitles", args: []string{"sub-reload", strconv.FormatInt(tr.ID, 10)}})
+				break
+			}
+		}
+	}
+
+	return true
+}
+
+func (p *mpvPlayer) renderLoop(wakeID uintptr) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	a, ctx := p.api, p.renderer
+	defer func() {
+		a.renderWake(ctx, 0, 0)
+		mpvWakeRegistry.Delete(wakeID)
+		a.renderFree(ctx)
+		close(p.renderDone)
+	}()
+	var scratch []byte
+	var oldTarget uint64
+	rgb := []byte{'r', 'g', 'b', '0', 0}
+	for {
+		select {
+		case <-p.stop:
+			return
+		case <-p.renderSignal:
+		}
+		select {
+		case <-p.stop:
+			return
+		default:
+		}
+		flags := a.renderUpdate(ctx)
+		target := p.target.Load()
+		resized := target != oldTarget
+		if flags&1 == 0 && (!resized || !p.frameReady.Load()) {
+			continue
+		}
+		w, h := int(target>>32), int(target&0xffffffff)
+		if w < 2 || h < 2 {
+			continue
+		}
+		// libmpv requires 64-byte row and base alignment for efficient SIMD.
+		// The unused byte in rgb0 is undefined; make every published pixel opaque.
+		stride := uintptr((w*4 + 63) &^ 63)
+		size := int(stride) * h
+		if cap(scratch) < size+63 {
+			scratch = make([]byte, size+63)
+		}
+		scratch = scratch[:size+63]
+		offset := int((-uintptr(unsafe.Pointer(&scratch[0]))) & 63)
+		aligned := scratch[offset : offset+size]
+		sz := [2]int32{int32(w), int32(h)}
+		params := []mpvRenderParam{{kind: mpvRenderSize, data: unsafe.Pointer(&sz[0])}, {kind: mpvRenderFormat, data: unsafe.Pointer(&rgb[0])}, {kind: mpvRenderStride, data: unsafe.Pointer(&stride)}, {kind: mpvRenderPointer, data: unsafe.Pointer(&aligned[0])}, {}}
+		code := a.render(ctx, &params[0])
+		runtime.KeepAlive(aligned)
+		runtime.KeepAlive(rgb)
+		runtime.KeepAlive(params)
+		if code < 0 {
+			continue
+		}
+		oldTarget = target
+		frame := p.frameBuffer(w, h)
+		for y := 0; y < h; y++ {
+			row := frame.Pix[y*frame.Stride : y*frame.Stride+w*4]
+			copy(row, aligned[y*int(stride):y*int(stride)+w*4])
+			for i := 3; i < len(row); i += 4 {
+				row[i] = 255
+			}
+		}
+		p.frameMu.Lock()
+		// The mailbox holds only the newest pending frame. The frame
+		// currently borrowed by the UI bitmap is never recycled here.
+		if p.latest != nil {
+			p.uiReplaced.Add(1)
+			if len(p.freeFrames) < 3 {
+				p.freeFrames = append(p.freeFrames, p.latest)
+			}
+		}
+		p.latest = frame
+		p.frameMu.Unlock()
+		p.frameReady.Store(true)
+		p.frameCount.Add(1)
+	}
+}
+func (p *mpvPlayer) frameBuffer(w, h int) *image.RGBA {
+	p.frameMu.Lock()
+	defer p.frameMu.Unlock()
+	for i := len(p.freeFrames) - 1; i >= 0; i-- {
+		f := p.freeFrames[i]
+		p.freeFrames = append(p.freeFrames[:i], p.freeFrames[i+1:]...)
+		if f.Rect.Dx() == w && f.Rect.Dy() == h {
+			return f
+		}
+	}
+	return image.NewRGBA(image.Rect(0, 0, w, h))
+}
+func surfaceSize(w, h float32) (int, int) {
+	wi, hi := max(2, int(w)), max(2, int(h))
+	// Experimental CPU renderer: cap to 1080p while measuring throughput.
+	if scale := min(1., min(1920./float64(wi), 1080./float64(hi))); scale < 1 {
+		wi = max(2, int(float64(wi)*scale))
+		hi = max(2, int(float64(hi)*scale))
+	}
+	return wi, hi
+}
+func (p *mpvPlayer) Surface(c *ui.Context, w, h float32) ui.Element {
+	wi, hi := surfaceSize(w*c.Zoom(), h*c.Zoom())
+	target := uint64(wi)<<32 | uint64(hi)
+	if p.target.Swap(target) != target {
+		select {
+		case p.renderSignal <- struct{}{}:
+		default:
+		}
+	}
+	p.frameMu.Lock()
+	frame := p.latest
+	p.latest = nil
+	p.frameMu.Unlock()
+	if frame != nil {
+		if p.bitmap == nil {
+			p.bitmap = ui.NewBitmap(frame)
+		} else {
+			p.bitmap.Update(frame)
+		}
+		p.frameMu.Lock()
+		if p.displayed != nil && len(p.freeFrames) < 3 {
+			p.freeFrames = append(p.freeFrames, p.displayed)
+		}
+		p.displayed = frame
+		p.frameMu.Unlock()
+	}
+	if p.Playing() {
+		c.After(16 * time.Millisecond)
+	} else {
+		c.After(60 * time.Millisecond)
+	}
+	if p.bitmap == nil {
+		return ui.Row(c).Absolute().Left(0).Top(0).Size(w, h).Background(ui.Hex("#000000"))
+	}
+	return ui.Image(c, p.bitmap).Absolute().Left(0).Top(0).Size(w, h).Fit(ui.Contain)
+}

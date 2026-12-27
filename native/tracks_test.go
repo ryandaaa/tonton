@@ -39,7 +39,13 @@ func TestExternalAudio(t *testing.T) {
 		t.Skip()
 	}
 	d := t.TempDir()
-	video, audio, output := filepath.Join(d, "video.mp4"), filepath.Join(d, "audio.wav"), filepath.Join(d, "out.mkv")
+	video, audio := filepath.Join(d, "video.mp4"), filepath.Join(d, "audio.wav")
+	lease, err := createMediaTemp(d, "audio.mkv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lease.release()
+	output := lease.path
 	run := func(args ...string) {
 		t.Helper()
 		if b, err := exec.Command("ffmpeg", args...).CombinedOutput(); err != nil {
@@ -131,7 +137,9 @@ func TestExternalAudio(t *testing.T) {
 	time.Sleep(250 * time.Millisecond)
 	a.cues = []subtitleCue{{time.Second, 3 * time.Second, "The desert stretches to the horizon."}}
 	a.subtitlePath = "test.srt"
-	a.replaceTrack(video, output, audio)
+	if !a.replaceTrackOwned(video, output, audio, lease) {
+		t.Fatal("owned audio replacement failed")
+	}
 	waitReady()
 	if a.p.Playing() || a.audioPath != audio || a.subtitlePath != "test.srt" {
 		t.Fatal("track state not preserved")

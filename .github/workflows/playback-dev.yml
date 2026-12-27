@@ -1,0 +1,81 @@
+name: Tonton development gates
+on:
+  push:
+    branches: ['dev/playback-016']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: tonton-playback-dev-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  linux:
+    name: Debian 13 system and recovery
+    runs-on: ubuntu-24.04
+    container: debian:13-slim
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: native
+    steps:
+      - name: Runtime packages
+        working-directory: /
+        run: |
+          apt-get -o Acquire::Retries=2 update
+          apt-get install -y --no-install-recommends ca-certificates git gcc libc6-dev pkg-config ffmpeg libmpv2 libgtk-3-0t64 libepoxy0 libharfbuzz0b libx11-6 libxkbcommon0 libfontconfig1 libgl1 libegl1 libasound2t64 libpulse0 libgstreamer1.0-0 gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav gstreamer1.0-pulseaudio
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: native/go.mod
+          cache-dependency-path: native/go.sum
+          check-latest: false
+      - name: Headless native system tests, recovery, source build
+        env:
+          CGO_ENABLED: '0'
+          TONTON_BACKEND: system
+          MEDIA: '1'
+        run: |
+          go mod verify
+          go test -mod=readonly -count=1 -timeout 10m ./...
+          go vet ./...
+          go build -mod=readonly -trimpath -buildvcs=false -o /tmp/tonton-check .
+      - name: Race checks
+        run: go test -mod=readonly -race -count=1 -timeout 10m ./...
+  advanced:
+    name: Debian 13 libmpv frames, tracks and soak
+    runs-on: ubuntu-24.04
+    container: debian:13-slim
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: native
+    steps:
+      - name: Runtime packages
+        working-directory: /
+        run: |
+          apt-get -o Acquire::Retries=2 update
+          apt-get install -y --no-install-recommends ca-certificates git gcc libc6-dev pkg-config ffmpeg libmpv2 libgtk-3-0t64 libepoxy0 libharfbuzz0b libx11-6 libxkbcommon0 libfontconfig1 libgl1 libegl1 libasound2t64 libpulse0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: native/go.mod
+          cache-dependency-path: native/go.sum
+          check-latest: false
+      - name: Actual synthetic frames and live track tests
+        env:
+          CGO_ENABLED: '0'
+          TONTON_BACKEND: mpv
+          TONTON_MPV_NULL_AUDIO: '1'
+          MEDIA_MATRIX: '1'
+          MEDIA_SOAK: '1'
+          MPV_TEST: '1'
+        run: |
+          go test -mod=readonly -count=1 -v -timeout 12m -run '^TestPlaybackMatrix|TestAdvanced|TestSubtitle' .
+      - name: Race for native libmpv lifecycle
+        env:
+          MPV_TEST: '1'
+        run: go test -mod=readonly -race -count=1 -timeout 8m -run '^TestAdvanced' .

@@ -22,7 +22,7 @@ var icons = map[string]*ui.SVG{}
 
 func init() {
 	for n, d := range map[string]string{
-		"Saved": "M6 3h12v18l-6-5-6 5ZM9 10l2 2 4-5", "Library": "M4 4v16M9 4v16M14 5l5 14", "Menu": "M3 5h18M3 12h18M3 19h18", "Home": "M3 10l9-8 9 8v11h-6v-7H9v7H3Z", "Movies": "M3 3H21V21H3ZM8 3v18M16 3v18M3 9h5M16 9h5M3 15h5M16 15h5", "TV Shows": "M3 6h18v14H3ZM8 2l4 4 4-4", "My List": "M6 3h12v18l-6-5-6 5Z", "History": "M3 11a9 9 0 1 1 2 7M3 5v6h6M12 7v6l4 2", "Folders": "M2 6h7l3 3h10v11H2Z", "Playlists": "M3 6h18M3 11h12M3 16h7M16 14v7l6-3.5Z", "Settings": "M2 7h5m5 0h10M7 5h5v4H7ZM2 17h10m5 0h5M12 15h5v4h-5Z", "Add": "M4 12h16M12 4v16", "Close": "M5 5l14 14M5 19L19 5", "Search": "M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6", "Theme": "M20 15A9 9 0 0 1 9 4A9 9 0 1 0 20 15Z", "Play": "M6 3l14 9-14 9Z", "Pause": "M8 4v16M16 4v16", "Back": "M16 4l-8 8 8 8", "Next": "M8 4l8 8-8 8", "Expand": "M3 9V3h6M15 3h6v6M3 15v6h6M15 21h6v-6", "More": "M4 12h1M11 12h1M18 12h1"} {
+		"Saved": "M6 3h12v18l-6-5-6 5ZM9 10l2 2 4-5", "Library": "M4 4v16M9 4v16M14 5l5 14", "Menu": "M3 5h18M3 12h18M3 19h18", "Home": "M3 10l9-8 9 8v11h-6v-7H9v7H3Z", "Movies": "M3 3H21V21H3ZM8 3v18M16 3v18M3 9h5M16 9h5M3 15h5M16 15h5", "TV Shows": "M3 6h18v14H3ZM8 2l4 4 4-4", "My List": "M6 3h12v18l-6-5-6 5Z", "History": "M3 11a9 9 0 1 1 2 7M3 5v6h6M12 7v6l4 2", "Folders": "M2 6h7l3 3h10v11H2Z", "Playlists": "M3 6h18M3 11h12M3 16h7M16 14v7l6-3.5Z", "Settings": "M2 7h5m5 0h10M7 5h5v4H7ZM2 17h10m5 0h5M12 15h5v4h-5Z", "Add": "M4 12h16M12 4v16", "Close": "M5 5l14 14M5 19L19 5", "Search": "M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6", "Theme": "M20 15A9 9 0 0 1 9 4A9 9 0 1 0 20 15Z", "Play": "M6 3l14 9-14 9Z", "Pause": "M8 4v16M16 4v16", "Back": "M16 4l-8 8 8 8", "Next": "M8 4l8 8-8 8", "Expand": "M3 9V3h6M15 3h6v6M3 15v6h6M15 21h6v-6", "More": "M4 12h1M11 12h1M18 12h1", "Check": "M5 12l4 4L19 6"} {
 		icons[n] = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="` + d + `"/></svg>`))
 	}
 }
@@ -85,6 +85,7 @@ func (a *app) detail(k string) {
 	a.show = true
 }
 func (a *app) view(c *ui.Context) {
+	a.pollCompatibility(c)
 	w, h := c.Size()
 	z := a.Zoom
 	if z < .75 || z > 2 {
@@ -579,16 +580,35 @@ func (s screen) overlay(t, w, h float32) {
 				if a.trackCancel != nil {
 					item("Cancel audio preparation", a.cancelTrack)
 				}
-				item("Choose audio file…", a.switchAudio)
-				if a.audioPath != "" {
+				if a.advanced() != nil {
+					item("Audio tracks", func() { a.popup("Audio track list", "", a.x, a.y) })
+					item("Subtitle tracks", func() { a.popup("Subtitle track list", "", a.x, a.y) })
+					item("Choose audio file…", a.switchAudio)
+				} else {
+					item("Prepare custom audio copy…", a.switchAudio)
+				}
+				if a.externalAudioSelected() {
 					item("Use original audio", a.originalAudio)
 				}
 				item("Choose subtitle file…", a.chooseSubtitle)
-				if a.subtitlePath != "" {
-					item(fmt.Sprintf("Subtitle earlier 0.5s (%+.1fs)", a.subtitleDelay.Seconds()), func() { a.subtitleDelay -= 500 * time.Millisecond })
-					item("Subtitle later 0.5s", func() { a.subtitleDelay += 500 * time.Millisecond })
-					item("Turn subtitles off", func() { a.cues = nil; a.subtitlePath = ""; a.subtitleDelay = 0 })
+				if a.subtitlePath != "" && a.advanced() == nil {
+					item("Turn subtitles off", a.subtitlesOff)
 				}
+				item("Sync", func() { a.popup("Track sync", "", a.x, a.y) })
+				item("Subtitle appearance", func() { a.popup("Subtitle appearance", "", a.x, a.y) })
+				if _, ok := a.p.(diagnosticPlayer); ok {
+					item("Playback information", func() { a.popup("Playback information", "", a.x, a.y) })
+				}
+			case "Audio track list":
+				s.trackMenu("audio")
+			case "Subtitle track list":
+				s.trackMenu("sub")
+			case "Track sync":
+				s.syncMenu()
+			case "Subtitle appearance":
+				s.subtitleAppearanceMenu()
+			case "Playback information":
+				s.playbackDiagnosticMenu()
 			case "Playback speed":
 				for _, r := range []float64{.75, 1, 1.25, 1.5, 2} {
 					item(fmt.Sprint(r, "×"), func() { a.Rate = r })
@@ -642,6 +662,7 @@ func (s screen) exit() {
 }
 func (s screen) player() {
 	a, c, p := s.app, s.c, s.p
+	a.pollBackendNotice()
 	if e := p.Err(); e != nil {
 		a.failed(a.now, e)
 		s.exit()
@@ -650,6 +671,14 @@ func (s screen) player() {
 	}
 	if p.Ready() && !a.loaded {
 		a.loaded = true
+		if advanced := a.advanced(); advanced != nil {
+			advanced.SubtitleAppearance(a.SubStyle)
+			if a.pendingSidecar != "" {
+				path := a.pendingSidecar
+				a.pendingSidecar = ""
+				a.loadSidecar(path)
+			}
+		}
 		p.SetRate(a.Rate)
 		if a.pausedOnLoad {
 			p.Pause()
@@ -685,6 +714,20 @@ func (s screen) player() {
 	}
 	if !a.opened && c.Shortcut(0, ui.KeySpace) {
 		togglePlay()
+	}
+	if !a.opened {
+		if c.Shortcut(0, ui.KeyBracketLeft) {
+			a.adjustSubtitleDelay(-500 * time.Millisecond)
+		}
+		if c.Shortcut(0, ui.KeyBracketRight) {
+			a.adjustSubtitleDelay(500 * time.Millisecond)
+		}
+		if c.Shortcut(ui.Alt, ui.KeyBracketLeft) {
+			a.adjustAudioDelay(-100 * time.Millisecond)
+		}
+		if c.Shortcut(ui.Alt, ui.KeyBracketRight) {
+			a.adjustAudioDelay(100 * time.Millisecond)
+		}
 	}
 	if !a.opened && c.Shortcut(0, ui.KeyUp) {
 		a.Volume = min(1, a.Volume+.05)
@@ -739,18 +782,31 @@ func (s screen) player() {
 	visible := !p.Playing() || time.Since(a.motion) < 3*time.Second || y > h-115
 	alpha := s.motionValue(root, "chrome", visible, 160)
 	root.Children(func() {
-		video := ui.Video(c, p).Absolute().Left(0).Top(0).Size(s.w, h).Fit(ui.Contain).OnClick(togglePlay)
+		video := p.Surface(c, s.w, h).OnClick(togglePlay)
 		if video.RightClicked() {
 			a.popup("Audio & subtitles", "", x, y)
 		}
-		if sub := subtitleAt(a.cues, p.Position()-a.subtitleDelay); sub != "" {
-			ui.Row(c).Absolute().Left(0).Bottom(112).Width(s.w).Center().Children(func() {
-				ui.Column(c).Background(ui.RGBA(0, 0, 0, .78)).Radius(5).Padding(5, 12).AlignItems(ui.Center).Gap(2).Children(func() {
-					for _, line := range strings.Split(sub, "\n") {
-						s.txt(line, 22)
-					}
+		if a.advanced() == nil {
+			if sub := a.activeSubtitle(p.Position() - a.subtitleDelay); sub != "" {
+				style := a.SubStyle
+				bottom := max(float32(20), h*float32(100-style.Position)/100)
+				if alpha > 0 {
+					bottom = max(bottom, 112)
+				}
+				bg := ui.RGBA(0, 0, 0, .78)
+				if style.Background == "#00000000" {
+					bg = ui.Transparent
+				} else if style.Background == "#80000000" {
+					bg = ui.RGBA(0, 0, 0, .5)
+				}
+				ui.Row(c).Absolute().Left(0).Bottom(bottom).Width(s.w).Center().Children(func() {
+					ui.Column(c).MaxWidth(s.w-40).Background(bg).Radius(5).Padding(5, 12).AlignItems(ui.Center).Gap(2).Children(func() {
+						for _, line := range strings.Split(sub, "\n") {
+							ui.Text(c, line).Font("Bold").FontSize(float32(style.Size) * .55).TextColor(ui.Hex(style.Color)).TextAlign(ui.Center)
+						}
+					})
 				})
-			})
+			}
 		}
 		if alpha > 0 {
 			ui.Row(c).Absolute().Top(0).Left(0).Width(s.w).Height(96).Gradient(ui.RGBA(0, 0, 0, .85), ui.Transparent, 180).AlignItems(ui.Center).Padding(0, 30).Gap(16).Opacity(alpha).Children(func() { s.icon("Back", s.exit); s.txt(a.items[a.now].Name, 20).Grow(1) })

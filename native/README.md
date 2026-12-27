@@ -41,3 +41,8 @@ Library scanning processes up to two videos concurrently. Seeking no longer forc
 ## 0.1.5
 
 A same-named SRT or VTT is loaded automatically with a local video. Subtitle timing can be shifted in the player menu. Library entries remain visible during the current session when a source is temporarily unavailable. Cancelled conversions remove their temporary output, including when playback shuts down during conversion. This version does not yet provide embedded track selection, ASS styling, or direct external audio playback.
+
+
+## Development branch: experimental Advanced playback
+
+See [0.1.6 release gates](docs/0.1.6-GATES.md). The working 0.1.5 remains the stable package. Debian 13 users can install the distro `libmpv2` to evaluate the optional advanced engine in source builds. Select **Advanced (experimental)** under Settings → Playback; the existing system engine remains default. Advanced supports embedded track selection, direct local audio attachments and native styled subtitles. Debug diagnostics distinguish hardware decoding from the software rendering surface. Do not treat headless or null-audio testing as proof of physical playback.

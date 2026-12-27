@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/video"
 	"image"
 	_ "image/jpeg"
 	_ "image/png"
@@ -49,29 +48,35 @@ type state struct {
 	When                               map[string]int64
 	Light, Wide                        bool
 	ThemeMode                          string
+	PlaybackBackend                    string
+	HardwareDecode                     string
+	SubStyle                           subtitleAppearance
 	Zoom                               float32
 	ReducedMotion                      bool
 	Volume, Rate                       float64
 }
 type app struct {
-	filter, retry, temp, pending string
-	trackCancel                  context.CancelFunc
-	watchCancel                  context.CancelFunc
-	watchPending                 bool
-	trackID                      uint64
-	audioPath, subtitlePath      string
-	cues                         []subtitleCue
-	pausedOnLoad                 bool
-	subtitleDelay                time.Duration
-	hud                          playerHUD
-	cancel                       context.CancelFunc
+	recoveryState
+	filter, retry, temp, pending  string
+	trackCancel                   context.CancelFunc
+	watchCancel                   context.CancelFunc
+	watchPending                  bool
+	trackID                       uint64
+	audioPath, subtitlePath       string
+	cues                          []subtitleCue
+	subtitleIndex                 *subtitleTimeline
+	pausedOnLoad                  bool
+	subtitleDelay, audioDelay     time.Duration
+	pendingSidecar, backendNotice string
+	hud                           playerHUD
+	cancel                        context.CancelFunc
 	state
 	dir, page, query, notice, chosen, menu, subject, draft, collection, folder, series, now string
 	items                                                                                   map[string]film
 	paths, queue                                                                            []string
 	images                                                                                  map[string]ui.ImageSource
 	win                                                                                     *mygo.Window
-	p                                                                                       *ui.VideoPlayer
+	p                                                                                       playbackPlayer
 	seek                                                                                    float64
 	last, motion                                                                            time.Time
 	show, opened, scan, rescan, full, loaded                                                bool
@@ -96,6 +101,13 @@ func newApp(dir string) *app {
 	if a.Zoom != 0 && (a.Zoom < .75 || a.Zoom > 2) {
 		a.Zoom = 0
 	}
+	if a.HardwareDecode != "Off" {
+		a.HardwareDecode = "Auto"
+	}
+	if a.PlaybackBackend != "Advanced" {
+		a.PlaybackBackend = "System"
+	}
+	a.SubStyle = normalizedSubtitleAppearance(a.SubStyle)
 	a.loadIndex()
 	if len(a.Names) > 0 {
 		a.collection = a.Names[0]
@@ -129,6 +141,9 @@ func main() {
 		panic(e)
 	}
 	a := newApp(d)
+	if n := recoverTemporaryMedia(d, time.Now()); n > 0 {
+		a.notice = fmt.Sprintf("Recovered %d old temporary copies.", n)
+	}
 	for _, f := range os.Args[1:] {
 		k, _ := filepath.Abs(f)
 		if info, e := os.Stat(k); e == nil {
@@ -155,10 +170,7 @@ func main() {
 	if e := mygo.App.Run(); e != nil {
 		panic(e)
 	}
-	if a.cancel != nil {
-		a.cancel()
-		os.Remove(a.pending)
-	}
+	a.shutdownCompatibility()
 	if a.watchCancel != nil {
 		a.watchCancel()
 		a.watchCancel = nil
@@ -401,11 +413,11 @@ func (a *app) openVideo(k, path string) {
 			a.notice = "Enter an HTTP or HTTPS video URL"
 			return
 		}
-		a.p, e = video.OpenURL(k)
+		a.p, e = openPlayback(k, true, a.PlaybackBackend, a.HardwareDecode)
 		k = ""
 		a.items[""] = film{Name: u.Hostname()}
 	} else {
-		a.p, e = video.Open(path)
+		a.p, e = openPlayback(path, false, a.PlaybackBackend, a.HardwareDecode)
 	}
 	if e != nil {
 		a.failed(k, e)
@@ -419,7 +431,11 @@ func (a *app) openVideo(k, path string) {
 	a.p.SetVolume(a.Volume)
 	a.p.Play()
 	if k != "" && path == k {
-		a.loadSidecar(k)
+		if a.advanced() != nil {
+			a.pendingSidecar = k
+		} else {
+			a.loadSidecar(k)
+		}
 	}
 	if k == "" {
 		return
@@ -433,7 +449,9 @@ func (a *app) stop() {
 	a.cancelTrack()
 	a.audioPath, a.subtitlePath = "", ""
 	a.cues = nil
-	a.subtitleDelay = 0
+	a.subtitleIndex = nil
+	a.subtitleDelay, a.audioDelay = 0, 0
+	a.pendingSidecar, a.backendNotice = "", ""
 	a.pausedOnLoad = false
 	if a.p == nil {
 		return
@@ -445,10 +463,7 @@ func (a *app) stop() {
 		}
 	}
 	a.p.Close()
-	if a.temp != "" {
-		os.Remove(a.temp)
-		a.temp = ""
-	}
+	a.releaseMediaTemp()
 	a.p = nil
 	a.save()
 	if a.watchPending {

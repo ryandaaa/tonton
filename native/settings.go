@@ -67,6 +67,22 @@ func (s screen) settings() {
 		})
 	})
 	s.settingSection("Playback", func() {
+		s.txt("Playback engine", 15).TextColor(s.mut)
+		ui.Row(c).Wrap().Gap(8).Children(func() {
+			s.option("System", a.PlaybackBackend == "System", func() { a.PlaybackBackend = "System"; a.save() })
+			if advancedPlaybackAvailable() {
+				s.option("Advanced (experimental)", a.PlaybackBackend == "Advanced", func() { a.PlaybackBackend = "Advanced"; a.save() })
+			} else if a.PlaybackBackend == "Advanced" {
+				s.txt("Advanced requires libmpv2", 14).TextColor(s.mut)
+			}
+		})
+		if a.PlaybackBackend == "Advanced" {
+			s.txt("Hardware decoding", 15).TextColor(s.mut)
+			ui.Row(c).Gap(8).Children(func() {
+				s.option("Auto", a.HardwareDecode == "Auto", func() { a.HardwareDecode = "Auto"; a.save() })
+				s.option("Off", a.HardwareDecode == "Off", func() { a.HardwareDecode = "Off"; a.save() })
+			})
+		}
 		s.txt("Default speed", 15).TextColor(s.mut)
 		ui.Row(c).Wrap().Gap(8).Children(func() {
 			for _, rate := range []float64{.75, 1, 1.25, 1.5, 2} {

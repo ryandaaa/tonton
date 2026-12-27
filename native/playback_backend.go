@@ -1,0 +1,91 @@
+package main
+
+import (
+	"errors"
+	"os"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/video"
+)
+
+// Keep system decoding available while the advanced native backend is
+// evaluated. The app owns controls and layout; neither backend owns UI chrome.
+type playbackPlayer interface {
+	Play()
+	Pause()
+	Playing() bool
+	Ended() bool
+	Ready() bool
+	Size() (int, int)
+	Err() error
+	Duration() time.Duration
+	Position() time.Duration
+	Seek(time.Duration)
+	SetRate(float64)
+	SetVolume(float64)
+	Close()
+	Surface(*ui.Context, float32, float32) ui.Element
+}
+
+type systemPlayer struct{ *ui.VideoPlayer }
+
+func (p *systemPlayer) SetRate(v float64)   { p.VideoPlayer.SetRate(v) }
+func (p *systemPlayer) SetVolume(v float64) { p.VideoPlayer.SetVolume(v) }
+func (p *systemPlayer) Surface(c *ui.Context, w, h float32) ui.Element {
+	return ui.Video(c, p.VideoPlayer).Absolute().Left(0).Top(0).Size(w, h).Fit(ui.Contain)
+}
+
+type mediaTrack struct {
+	ID                           int64
+	Kind, Title, Language, Codec string
+	Selected, External           bool
+}
+
+type advancedControls interface {
+	Tracks() []mediaTrack
+	SelectTrack(string, int64) bool
+	AddExternalAudio(string) bool
+	AddExternalSubtitle(string) bool
+	OriginalAudio() bool
+	AudioDelay(float64) bool
+	SubtitleDelay(float64) bool
+	SubtitleAppearance(subtitleAppearance) bool
+	LastNotice() string
+}
+type playbackDiagnostics struct {
+	Engine, Renderer, Hardware string
+	DecodedDrops, OutputDrops  int64
+	Rendered, UIReplaced       uint64
+}
+type diagnosticPlayer interface{ Diagnostics() playbackDiagnostics }
+type subtitleAppearance struct {
+	Size, Position              int
+	Color, Background, Encoding string
+	OverrideASS                 bool
+}
+
+var errAdvancedUnavailable = errors.New("advanced playback engine unavailable")
+
+// The opt-in backend is explicitly experimental until its performance and
+// physical GPU/audio gates have been completed. Tests may force either backend.
+func openPlayback(path string, remote bool, preference string, hardware string) (playbackPlayer, error) {
+	forced := os.Getenv("TONTON_BACKEND")
+	if forced != "" {
+		preference = forced
+	}
+	if preference == "Advanced" || preference == "mpv" {
+		return openAdvancedPlayback(path, remote, hardware)
+	}
+	var p *ui.VideoPlayer
+	var err error
+	if remote {
+		p, err = video.OpenURL(path)
+	} else {
+		p, err = video.Open(path)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &systemPlayer{p}, nil
+}

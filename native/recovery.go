@@ -2,99 +2,336 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"github.com/egoist/mygo"
+	"io"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"sync/atomic"
+	"time"
+
+	"github.com/egoist/mygo/ui"
 )
 
 func playbackFailure(k string, err error) (string, bool) {
 	if k == "" {
 		return "Stream unavailable. Check the address and connection.", false
 	}
-	if _, statErr := os.Stat(k); statErr != nil {
-		if os.IsNotExist(statErr) {
-			return "File not found: " + filepath.Base(k), false
-		}
-		if os.IsPermission(statErr) {
-			return "Cannot read file: permission denied.", false
-		}
-		return "Cannot access file: " + statErr.Error(), false
+	info, statErr := os.Stat(k)
+	if errors.Is(statErr, os.ErrNotExist) {
+		return "File not found. Reconnect the folder or open the file again.", false
 	}
-	message := strings.ToLower(err.Error())
-	switch {
-	case strings.Contains(message, "decoder") || strings.Contains(message, "codec"):
-		return "A decoder is missing or cannot play this video.", true
-	case strings.Contains(message, "permission denied"):
+	if errors.Is(statErr, os.ErrPermission) {
 		return "Cannot read file: permission denied.", false
+	}
+	if statErr != nil || !info.Mode().IsRegular() {
+		return "Cannot access a regular local video file.", false
+	}
+	if errors.Is(err, errAdvancedUnavailable) {
+		return "Advanced playback is unavailable. Install libmpv2 or choose System in Settings.", false
+	}
+	message := ""
+	if err != nil {
+		message = strings.ToLower(err.Error())
+	}
+	switch {
+	case strings.Contains(message, "permission denied") || strings.Contains(message, "access denied"):
+		return "Cannot read file: permission denied.", false
+	case strings.Contains(message, "no space") || strings.Contains(message, "disk full"):
+		return "Storage is full. Free space before retrying.", false
+	case strings.Contains(message, "audio device") || strings.Contains(message, "audio output") || strings.Contains(message, "display") || strings.Contains(message, "renderer"):
+		return "Playback output failed. Check audio or display settings and reopen.", false
+	case strings.Contains(message, "invalid data") || strings.Contains(message, "corrupt") || strings.Contains(message, "truncated file") || strings.Contains(message, "unrecognized file format"):
+		return "The video appears damaged or incomplete. Replace it with a complete copy.", false
+	case strings.Contains(message, "decoder") || strings.Contains(message, "codec") || strings.Contains(message, "unsupported") || strings.Contains(message, "format"):
+		return "A decoder is missing or cannot play this video. Try a temporary compatibility copy.", true
 	default:
-		return "Playback failed: " + filepath.Base(k), true
+		return "Playback failed. Try reopening or preparing a compatibility copy.", true
 	}
 }
 
 func (a *app) failed(k string, e error) {
-	if k != "" {
-		fmt.Fprintln(os.Stderr, "tonton: playback:", e)
-	}
 	a.queue = nil
 	a.retry = ""
 	var retry bool
 	a.notice, retry = playbackFailure(k, e)
-	if retry && a.temp == "" {
-		a.retry = k
-	}
 	if a.temp != "" {
-		a.notice = "The temporary compatibility copy could not be played."
+		a.notice = "The temporary copy could not be played. Reopen the original video."
+		return
+	}
+	if retry {
+		a.retry = k
 	}
 }
 
-// Keep the original untouched. No external references or attached pictures.
-func compatible(ctx context.Context, k, path string) error {
-	return exec.CommandContext(ctx, "ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-protocol_whitelist", "file", "-i", k, "-map", "0:V:0", "-map", "0:a:0?", "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p", "-c:v", "libvpx", "-deadline", "realtime", "-cpu-used", "6", "-b:v", "3M", "-c:a", "libvorbis", "-ac", "2", "-f", "webm", path).Run()
+type boundedFFmpegLog struct{ text []byte }
+
+func (l *boundedFFmpegLog) Write(p []byte) (int, error) {
+	n := len(p)
+	const capBytes = 16 << 10
+	if len(p) >= capBytes {
+		l.text = append(l.text[:0], p[len(p)-capBytes:]...)
+	} else {
+		if past := len(l.text) + len(p) - capBytes; past > 0 {
+			copy(l.text, l.text[past:])
+			l.text = l.text[:len(l.text)-past]
+		}
+		l.text = append(l.text, p...)
+	}
+	return n, nil
 }
+
+type ffmpegProgress struct {
+	partial  []byte
+	dropping bool
+	micros   atomic.Int64
+}
+
+func (p *ffmpegProgress) Write(b []byte) (int, error) {
+	n := len(b)
+	for _, c := range b {
+		if c == '\n' {
+			if !p.dropping {
+				line := strings.TrimSpace(string(p.partial))
+				if raw, ok := strings.CutPrefix(line, "out_time_us="); ok {
+					if v, e := strconv.ParseInt(raw, 10, 64); e == nil && v >= 0 && v <= int64(7*24*time.Hour/time.Microsecond) && v > p.micros.Load() {
+						p.micros.Store(v)
+					}
+				}
+			}
+			p.partial = p.partial[:0]
+			p.dropping = false
+		} else if len(p.partial) < 4096 && !p.dropping {
+			p.partial = append(p.partial, c)
+		} else {
+			p.dropping = true
+		}
+	}
+	return n, nil
+}
+func (p *ffmpegProgress) duration() time.Duration {
+	return time.Duration(p.micros.Load()) * time.Microsecond
+}
+func (p *ffmpegProgress) label(prefix string, seconds float64) string {
+	elapsed := p.duration()
+	if elapsed <= 0 {
+		return prefix + "…"
+	}
+	ts := fmt.Sprintf("%d:%02d", int(elapsed/time.Minute), int(elapsed/time.Second)%60)
+	if seconds > 0 && !math.IsNaN(seconds) && !math.IsInf(seconds, 0) && seconds <= 7*24*3600 {
+		percent := min(99, int(elapsed.Seconds()/seconds*100))
+		return fmt.Sprintf("%s — %d%% (%s processed)", prefix, percent, ts)
+	}
+	return fmt.Sprintf("%s — %s processed", prefix, ts)
+}
+
+type conversionFailure struct{ message string }
+
+func (e *conversionFailure) Error() string { return e.message }
+func ffmpegFailure(ctx context.Context, err error, diagnostic string) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if err == nil {
+		return nil
+	}
+	s := strings.ToLower(diagnostic)
+	switch {
+	case errors.Is(err, exec.ErrNotFound):
+		return &conversionFailure{"FFmpeg is not installed. Install FFmpeg from your operating system’s packages and retry."}
+	case strings.Contains(s, "no space left") || strings.Contains(s, "disk full"):
+		return &conversionFailure{"Not enough free disk space for the temporary copy. Free space and retry."}
+	case strings.Contains(s, "permission denied") || strings.Contains(s, "access denied"):
+		return &conversionFailure{"Cannot read the source or write temporary storage. Check permissions."}
+	case strings.Contains(s, "unknown encoder") || strings.Contains(s, "encoder not found") || strings.Contains(s, "decoder not found"):
+		return &conversionFailure{"This FFmpeg installation lacks a required codec. Install a fuller FFmpeg build."}
+	case strings.Contains(s, "invalid data") || strings.Contains(s, "corrupt") || strings.Contains(s, "could not find codec parameters"):
+		return &conversionFailure{"The source may be incomplete or unsupported. Recheck the video file."}
+	case strings.Contains(s, "matches no streams") || strings.Contains(s, "does not contain any stream"):
+		return &conversionFailure{"No playable video or selected audio stream was found."}
+	default:
+		return &conversionFailure{"Could not prepare the temporary copy. Check the source file, FFmpeg codecs and available storage."}
+	}
+}
+
+// The input is local media only. Do not accept concat, HLS, playlist
+// demuxers, or external URLs as compatibility sources.
+const localVideoFormats = "mov,matroska,webm,avi,mpegts,mpeg,ogg"
+
+func regularLocalMedia(path string) (string, error) {
+	k, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	info, err := os.Stat(k)
+	if err != nil || !info.Mode().IsRegular() {
+		return "", &conversionFailure{"The original local file is unavailable."}
+	}
+	return k, nil
+}
+func compatible(ctx context.Context, k, path string) error {
+	return compatibleProgress(ctx, k, path, &ffmpegProgress{})
+}
+func compatibleProgress(ctx context.Context, k, path string, progress *ffmpegProgress) error {
+	k, err := regularLocalMedia(k)
+	if err != nil {
+		return err
+	}
+	path, err = filepath.Abs(path)
+	if err != nil {
+		return err
+	}
+	input, _ := os.Stat(k)
+	if existing, e := os.Stat(path); e == nil && os.SameFile(input, existing) {
+		return &conversionFailure{"The output must not replace the original video."}
+	}
+	if k == path {
+		return &conversionFailure{"The output must not replace the original video."}
+	}
+	args := []string{"-nostdin", "-loglevel", "error", "-nostats", "-progress", "pipe:1", "-stats_period", "0.25", "-y", "-protocol_whitelist", "file", "-format_whitelist", localVideoFormats, "-i", k,
+		"-map", "0:V:0", "-map", "0:a:0?", "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p", "-c:v", "libvpx", "-deadline", "realtime", "-cpu-used", "6", "-b:v", "3M", "-c:a", "libvorbis", "-ac", "2", "-f", "webm", path}
+	return runMediaConversion(ctx, progress, args...)
+}
+func runMediaConversion(ctx context.Context, progress io.Writer, args ...string) error {
+	tool, e := exec.LookPath("ffmpeg")
+	if e != nil {
+		return ffmpegFailure(ctx, e, "")
+	}
+	cmd := exec.CommandContext(ctx, tool, args...)
+	cmd.Stdout = progress
+	var log boundedFFmpegLog
+	cmd.Stderr = &log
+	// Bound waiting on pipes after cancellation if the subprocess fails to exit.
+	cmd.WaitDelay = 2 * time.Second
+	e = cmd.Run()
+	return ffmpegFailure(ctx, e, string(log.text))
+}
+
+type compatibilityJob struct {
+	key      string
+	lease    *mediaTemp
+	progress ffmpegProgress
+	seconds  float64
+	cancel   context.CancelFunc
+	ctx      context.Context
+	done     chan struct{}
+	err      error
+}
+type recoveryState struct {
+	tempLease        *mediaTemp
+	compatibilityJob *compatibilityJob
+}
+
 func (a *app) convert() {
 	k := a.retry
-	if k == "" || a.cancel != nil {
+	if k == "" || a.compatibilityJob != nil || a.cancel != nil {
 		return
 	}
-	f, e := os.CreateTemp(a.dir, "compat-*.webm")
+	if _, e := exec.LookPath("ffmpeg"); e != nil {
+		a.notice = ffmpegFailure(context.Background(), e, "").Error()
+		return
+	}
+	if _, e := regularLocalMedia(k); e != nil {
+		a.notice = e.Error()
+		a.retry = ""
+		return
+	}
+	lease, e := createMediaTemp(a.dir, "video.webm")
 	if e != nil {
-		a.notice = "Cannot create a temporary video."
+		a.notice = "Cannot create private temporary video storage. Check permissions and free space."
 		return
 	}
-	f.Close()
+	if !lease.validPath(false) {
+		lease.release()
+		a.notice = "Temporary video storage changed. Retry later."
+		return
+	}
 	ctx, cancel := context.WithCancel(context.Background())
-	a.pending = f.Name()
+	job := &compatibilityJob{key: k, lease: lease, seconds: a.items[k].Seconds, cancel: cancel, ctx: ctx, done: make(chan struct{})}
+	a.compatibilityJob = job
+	a.pending = lease.path
 	a.cancel = cancel
 	a.retry = ""
 	a.notice = "Preparing a temporary copy…"
 	go func() {
-		err := compatible(ctx, k, f.Name())
-		claimed := false
-		mygo.RunOnMain(func() {
-			a.pending = ""
-			a.cancel = nil
-			defer cancel()
-			if err != nil || ctx.Err() != nil {
-				os.Remove(f.Name())
-				a.notice = "Conversion failed. Check the file and free disk space."
-				if ctx.Err() != nil {
-					a.notice = ""
-				}
-				return
-			}
-			a.openVideo(k, f.Name())
-			if a.p != nil {
-				a.temp = f.Name()
-				claimed = true
-			} else {
-				os.Remove(f.Name())
-			}
-		})
-		if !claimed {
-			os.Remove(f.Name())
+		defer close(job.done)
+		job.err = compatibleProgress(ctx, k, lease.path, &job.progress)
+		if job.err == nil && !lease.validOutput() {
+			job.err = &conversionFailure{"Temporary video changed or is incomplete. Reopen the original."}
+		}
+		if job.err != nil || ctx.Err() != nil {
+			lease.release()
 		}
 	}()
+}
+
+func (a *app) pollCompatibility(c *ui.Context) {
+	job := a.compatibilityJob
+	if job == nil {
+		return
+	}
+	select {
+	case <-job.done:
+		a.compatibilityJob = nil
+		a.pending = ""
+		a.cancel = nil
+		canceled := job.ctx.Err() != nil
+		job.cancel()
+		if canceled {
+			job.lease.release()
+			a.notice = "Compatibility copy canceled."
+			a.retry = job.key
+			return
+		}
+		if job.err != nil {
+			a.notice = job.err.Error()
+			a.retry = job.key
+			return
+		}
+		if !job.lease.validOutput() {
+			job.lease.release()
+			a.notice = "Temporary video is unavailable."
+			a.retry = job.key
+			return
+		}
+		a.openVideo(job.key, job.lease.path)
+		if a.p != nil {
+			a.temp = job.lease.path
+			a.tempLease = job.lease
+		} else {
+			job.lease.release()
+			a.retry = ""
+			a.notice = "The temporary compatibility copy could not be played. Reopen the original video."
+		}
+	default:
+		if job.ctx.Err() != nil {
+			a.notice = "Canceling conversion…"
+		} else {
+			a.notice = job.progress.label("Preparing a temporary copy", job.seconds)
+		}
+		if c != nil {
+			c.After(100 * time.Millisecond)
+		}
+	}
+}
+func (a *app) shutdownCompatibility() {
+	job := a.compatibilityJob
+	if job == nil {
+		return
+	}
+	job.cancel()
+	select {
+	case <-job.done:
+		job.lease.release()
+	case <-time.After(3 * time.Second):
+		// Leave still-running output alone. Its worker owns cleanup; otherwise
+		// the next safe stale-job sweep can recover it.
+	}
+	a.compatibilityJob = nil
+	a.pending = ""
+	a.cancel = nil
 }
