@@ -5,6 +5,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 out="$(realpath -m "${1:-./benchmark-results}")"
+mode="${2:-playing}"
+case "$mode" in playing|paused) ;; *) echo "Mode must be playing or paused" >&2; exit 2;; esac
 mkdir -p "$out"
 testbin="$(mktemp "$out/tonton-test.XXXXXXXX")"
 trap 'rm -f "$testbin"' EXIT
@@ -18,9 +20,9 @@ for h in 720 1080; do
     ffmpeg -nostdin -loglevel error -f lavfi -i "testsrc2=size=${w}x${h}:rate=24" -f lavfi -i 'anullsrc=r=48000:cl=stereo' -map 0:v:0 -map 1:a:0 -c:a aac -vf "$marker" -t 30 -pix_fmt yuv420p -c:v libx264 -threads 2 -g 48 -preset ultrafast "$fixture"
   fi
   sha256sum "$fixture"
-  timeout 150 python3 benchmarks/libvlc_compare.py "$fixture" --mode playing --width "$w" --height "$h" >"$out/${h}p-vlc.json" 2>"$out/${h}p-vlc.err" || rc=1
+  timeout 150 python3 benchmarks/libvlc_compare.py "$fixture" --mode "$mode" --width "$w" --height "$h" >"$out/${h}p-$mode-vlc.json" 2>"$out/${h}p-$mode-vlc.err" || rc=1
   for backend in system mpv; do
-    env MEDIA_COMPARE_FIXTURE="$fixture" MEDIA_COMPARE_MODE=playing TONTON_BACKEND="$backend" TONTON_MPV_NULL_AUDIO=1 TONTON_MPV_RENDERER=sw timeout 150 "$testbin" -test.v -test.run '^TestPlaybackCompare$' >"$out/${h}p-$backend.log" 2>&1 || rc=1
+    env MEDIA_COMPARE_FIXTURE="$fixture" MEDIA_COMPARE_MODE="$mode" TONTON_BACKEND="$backend" TONTON_MPV_NULL_AUDIO=1 TONTON_MPV_RENDERER=sw timeout 150 "$testbin" -test.v -test.run '^TestPlaybackCompare$' >"$out/${h}p-$mode-$backend.log" 2>&1 || rc=1
   done
 done
 exit "$rc"

@@ -1,6 +1,6 @@
 # tonton
 
-Native desktop video player using Go and MyGo, without a browser or webview. The published stable version is **0.1.5**. This isolated development branch contains the experimental 0.1.6 work; the owner’s complete release-gate checklist is still open. See [current development gates](docs/0.1.6-GATES.md), [measured playback comparison](docs/PLAYBACK-BENCHMARK-20261227.md), and [physical device acceptance](docs/DEVICE-TEST-016.md).
+Native desktop video player using Go and MyGo, without a browser or webview. The published stable version is **0.1.5**. This isolated development branch contains the experimental 0.1.6 work; the owner’s complete release-gate checklist is still open. See [development changelog](docs/0.1.6-CHANGELOG.md), [current development gates](docs/0.1.6-GATES.md), [measured playback comparison](docs/PLAYBACK-BENCHMARK-20261227.md), and [physical device acceptance](docs/DEVICE-TEST-016.md).
 
 On Debian 13 amd64 install the published stable .deb with apt, or extract a private development .deb using the disposable-profile instructions above. Tonton opens local files, folders, playlists and explicit HTTP(S) streams. Click artwork to inspect, hover for Play, or right-click for library actions. File-manager opening and multi-file drop play the first selected video and queue the rest; folder selection adds a source without playing. The local file picker filters supported video/audio/subtitle types.
 

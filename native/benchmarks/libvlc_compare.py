@@ -147,19 +147,21 @@ try:
   want=(target//2000)%3
   if args.mode=="paused":
    pause(player,1)
-   wait("confirmed paused state",2,lambda:state(player)==4)
+   wait(f"cycle {i+1} confirmed paused state",2,lambda:state(player)==4)
   # Require a rendered marker from AFTER seek invocation, not just
   # a cached media clock target. Targets alternate colors.
   prior=latest[2];start=time.perf_counter()
+  if args.mode=="paused" and latest[0]==want:
+   raise RuntimeError(f"cycle {i+1} pre-seek already has target marker")
   seek(player,target)
   if os.getenv("VLC_NEXT_FRAME"):
    time.sleep(.10)
    next_frame(player)
-  wait(args.mode+" seek",4,lambda:latest[0]==want and latest[2]>prior and -250<=position(player)-target<=(250 if args.mode=="paused" else 1250))
+  wait(f"cycle {i+1} {args.mode} seek target={target}",4,lambda:latest[0]==want and latest[2]>prior and -250<=position(player)-target<=(250 if args.mode=="paused" else 1250))
   seeks.append((time.perf_counter()-start)*1000)
   position_deltas.append(position(player)-target)
   if args.mode=="paused":pause(player,0)
-  wait("resume",3,lambda:position(player)>=target+300)
+  wait(f"cycle {i+1} resume",3,lambda:position(player)>=target+300)
   peak=max(peak,rss())
  elapsed=time.perf_counter()-cycles_begin
  stop(player)
@@ -168,7 +170,7 @@ try:
  release(instance);instance=None
  after=rss()
  sorted_s=sorted(seeks)
- print(json.dumps({"version":version().decode(),"fixture":str(args.fixture),"source_resolution":[w,h],"first_actual_frame_ms":first*1000,"seek_cycles":args.cycles,"seek_mode":args.mode,"max_abs_observed_position_delta_ms":max(abs(x) for x in position_deltas),"position_deltas_ms":position_deltas,"playing_observation_window_ms":[-250,1250],"seek_p50_ms":statistics.median(seeks),"seek_p95_ms":sorted_s[max(0,int(len(seeks)*.95)-1)],"seek_max_ms":max(seeks),"elapsed_cycles_s":elapsed,"rss_before_kib":before,"rss_peak_kib":peak,"rss_after_kib":after,"process_cpu_s":cpu()-cpu0,"frames_displayed":frame_count,"output":"libVLC RV32 memory callback, software decode, dummy audio; not desktop GPU/audio"},indent=2))
+ print(json.dumps({"version":version().decode(),"fixture":str(args.fixture),"source_resolution":[w,h],"first_actual_frame_ms":first*1000,"seek_cycles":args.cycles,"seek_mode":args.mode,"max_abs_observed_position_delta_ms":max(abs(x) for x in position_deltas),"position_deltas_ms":position_deltas,"observation_window_ms":[-250,250 if args.mode=="paused" else 1250],"seek_p50_ms":statistics.median(seeks),"seek_p95_ms":sorted_s[max(0,int(len(seeks)*.95)-1)],"seek_max_ms":max(seeks),"elapsed_cycles_s":elapsed,"rss_before_kib":before,"rss_peak_kib":peak,"rss_after_kib":after,"process_cpu_s":cpu()-cpu0,"frames_displayed":frame_count,"output":"libVLC RV32 memory callback, software decode, dummy audio; not desktop GPU/audio"},indent=2))
 finally:
  if player:stop(player);player_release(player)
  if media:media_release(media)

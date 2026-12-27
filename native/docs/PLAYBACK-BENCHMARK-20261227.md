@@ -148,3 +148,63 @@ The last counters are independent sampled renderer/UI counters, not an assertion
 | Reopen + resize | 148.5 | 273.8 | 224.1 | 133.6 | 90.6 |
 
 Both trim calls returned success. This is evidence of allocator-retained free pages, not an unconditional absence of leaks. The diagnostic is build-tagged; normal production operation does not call malloc_trim or force Go GC.
+
+## 14:25 WIB — repeated paused-seek comparison
+
+Same two original 30-second fixtures (both SHA256 hashes rechecked), fresh
+process per path, 20 actual different-marker seeks per cell. This is a
+later development snapshot with the same playback engine code as C25, not
+the old 11:23 snapshot. Native clock must be settled after pause; the
+reported position must be within ±250ms and the actual visible color
+must change to the target marker. VLC additionally requires a fresh
+display callback ID. Resume advances at least 300ms before the next
+pause. These are headless/software-only tests on shared cloud resources;
+a local build overlapped parts of the second series. Not physical
+desktop parity or a latency SLA.
+
+The first repeat exposed a harness issue: System's active playback
+advanced during expensive headless UI polling, so the pre-seek color
+already matched the next target at cycle 4 (720p) and cycle 8 (1080p).
+These were incomplete cells, not proof that the codec cannot seek.
+Advanced passed both 20-cycle cells, with observed clock deltas all
+0ms and p50/p95 259/561ms (720p), 589/920ms (1080p). Both VLC memory
+callback cells timed out with a correct paused position but no new
+visible marker; 1080p timed out on its first seek.
+
+The second series observes the native clock directly for pause and
+resume rather than forcing an expensive headless redraw on every clock
+poll. Actual paused seek pictures still require rendered pixels, not
+clock alone. It repeats all six cells; incomplete results are preserved:
+
+| Source | Engine path | Completed | First picture ms | Seek p50/p95/max ms | Cycle wall s | Process CPU s | Peak RSS MiB |
+|---|---|---:|---:|---:|---:|---:|---:|
+| 720p | VLC memory callback | 1/20 (cycle 2 failed) | — | — | — | — | — |
+| 720p | System GStreamer | 20/20 | 2522 | 511 / 1156 / 1486 | 31.09 | 51.85 | 101.2 |
+| 720p | Advanced libmpv SW | 20/20 | 1416 | 346 / 885 / 2098 | 22.23 | 43.53 | 148.0 |
+| 1080p | VLC memory callback | 1/20 (cycle 2 failed) | — | — | — | — | — |
+| 1080p | System GStreamer | 20/20 | 15295 | 1648 / 3952 / 5953 | 83.86 | 163.72 | 151.1 |
+| 1080p | Advanced libmpv SW | 20/20 | 646 | 448 / 1189 / 1541 | 22.82 | 53.83 | 188.9 |
+
+The four Tonton cells had all twenty reported position deltas equal
+to 0ms and actual new marker colors. Advanced reported zero native
+decoder/output drop counters in both cells; MyGo headless UI frame
+replacement was substantial and independent of those counters. System
+does not expose equivalent decoder counters. The nominal polling deadline
+can be overrun by a synchronous headless raster call; the measured elapsed
+latencies (including the 5.95s System outlier) are reported instead of
+claiming a hard 4s limit.
+
+In both second-series VLC failures, its native state was Paused (4) and
+reported target time 18500ms, but the displayed color remained the
+previous blue marker instead of red. The actual memory callback did not
+provide a matching new picture within the observation window. This is
+a repeatable limitation of this **specific VLC memory-output harness**,
+not evidence that the ordinary VLC desktop cannot seek while paused.
+Do not rank whole desktop players from it. The earlier playing-mode
+comparison remains the complete six-cell engine reference.
+
+Reproduce on a system with the same runtime dependencies using
+`bash benchmarks/run-compare.sh /path/to/fresh/results paused`. The
+playing mode remains the default. The script reports failure for any
+incomplete cell and retains individual results/errors; never treat an
+incomplete reference comparison as a performance assertion.
