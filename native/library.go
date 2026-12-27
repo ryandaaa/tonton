@@ -3,7 +3,10 @@ package main
 import (
 	"fmt"
 	"github.com/egoist/mygo/ui"
+	"path/filepath"
 	"regexp"
+	"slices"
+	"strings"
 )
 
 var categories = []string{"All", "Movies", "TV Shows", "Other"}
@@ -139,4 +142,97 @@ func (s screen) empty() {
 			}
 		})
 	})
+}
+
+// Pagination renders at most thirty entries, but previously recomputed the
+// complete result set on every frame. Cache the paths-derived filter keyed
+// by the immutable index revision and all query/filter controls. User
+// shelves (history, saved, playlists) are evaluated directly because their
+// membership changes independently of the local index.
+type libraryViewKey struct {
+	revision                            uint64
+	page, query, filter, series, folder string
+	limit                               int
+}
+type libraryViewCache struct {
+	valid bool
+	key   libraryViewKey
+	ids   []string
+}
+
+func (a *app) visibleLibraryIDs() []string {
+	src := a.paths
+	count := len(a.libraryScan.snapshot.Paths)
+	if a.libraryScan.previewing {
+		count = a.libraryScan.previewCount
+	}
+	cacheable := a.dir != "" && len(a.paths) == count
+	if a.query == "" {
+		switch a.page {
+		case "My List":
+			src = a.Saved
+			cacheable = false
+		case "History":
+			src = a.Recent
+			cacheable = false
+		case "Playlists":
+			src = a.Lists[a.collection]
+			cacheable = false
+		}
+	}
+	key := libraryViewKey{revision: a.libraryScan.revision, page: a.page, query: a.query, filter: a.filter, series: a.series, folder: a.folder, limit: a.limit}
+	if cacheable && a.libraryView.valid && a.libraryView.key == key {
+		return a.libraryView.ids
+	}
+	query := strings.ToLower(a.query)
+	ids := make([]string, 0, min(len(src), 256))
+	for _, k := range src {
+		f, ok := a.items[k]
+		if !ok {
+			continue
+		}
+		if query != "" {
+			if !strings.Contains(strings.ToLower(k+" "+f.Name), query) {
+				continue
+			}
+		} else {
+			if a.page == "Library" {
+				if a.series != "" {
+					if f.Ep == "" || f.Name != a.series {
+						continue
+					}
+				} else if (a.filter != "" && a.filter != "All" && a.filter != kind(f)) || a.limit > 0 && (f.Seconds <= 0 || f.Seconds > float64(a.limit*60)) {
+					continue
+				}
+			}
+			if a.page == "Folders" && a.folder != "" && filepath.Dir(k) != a.folder {
+				continue
+			}
+		}
+		ids = append(ids, k)
+	}
+	if a.page == "Library" && a.query == "" {
+		if a.series == "" {
+			ids = a.group(ids)
+		} else {
+			// Normalize the episode sort value once, not repeatedly in
+			// comparisons during a large-series stable sort.
+			type row struct {
+				key   string
+				order int
+			}
+			rows := make([]row, len(ids))
+			for i, k := range ids {
+				rows[i] = row{k, epIndex(a.items[k].Ep)}
+			}
+			slices.SortStableFunc(rows, func(x, y row) int { return x.order - y.order })
+			for i, r := range rows {
+				ids[i] = r.key
+			}
+		}
+	}
+	if cacheable {
+		a.libraryView = libraryViewCache{true, key, ids}
+	}
+	return ids
 }

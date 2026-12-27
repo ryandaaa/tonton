@@ -302,8 +302,7 @@ func (a *app) replaceTrackOwned(key, path, audio string, lease *mediaTemp) bool 
 	pos, playing := a.p.Position().Seconds(), a.p.Playing()
 	cues, sub, delay := a.cues, a.subtitlePath, a.subtitleDelay
 	index := a.subtitleIndex
-	a.openVideo(key, path)
-	if a.p == nil {
+	if !a.openVideo(key, path) {
 		return false
 	}
 	a.Pos[key] = pos

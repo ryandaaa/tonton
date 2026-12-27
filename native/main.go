@@ -1,26 +1,18 @@
 package main
 
 import (
-	"bytes"
 	"context"
-	"crypto/sha256"
 	"embed"
 	"encoding/json"
 	"fmt"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
-	"image"
-	_ "image/jpeg"
-	_ "image/png"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -61,6 +53,8 @@ type app struct {
 	trackCancel                   context.CancelFunc
 	watchCancel                   context.CancelFunc
 	watchPending                  bool
+	libraryScan                   libraryScanState
+	libraryView                   libraryViewCache
 	trackID                       uint64
 	audioPath, subtitlePath       string
 	cues                          []subtitleCue
@@ -176,6 +170,7 @@ func main() {
 		a.watchCancel = nil
 	}
 	a.watchPending = false
+	a.closeLibraryWorker()
 	a.stop()
 	a.save()
 }
@@ -257,121 +252,6 @@ func identify(k string) film {
 	}
 	return f
 }
-func run(tool string, args ...string) []byte {
-	ctx, cancel := context.WithTimeout(context.Background(), 14*time.Second)
-	defer cancel()
-	b, _ := exec.CommandContext(ctx, tool, args...).Output()
-	return b
-}
-func inspect(k, dir string, info os.FileInfo) film {
-	f := identify(k)
-	f.Stamp = info.ModTime().UnixNano()
-	stem := filepath.Join(dir, "art", fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprint(k, f.Stamp, info.Size())))))
-	b, e := os.ReadFile(stem + ".txt")
-	if e != nil {
-		b = run("ffprobe", "-v", "error", "-protocol_whitelist", "file", "-show_entries", "format=duration", "-of", "csv=p=0", k)
-		if len(b) > 0 {
-			os.WriteFile(stem+".txt", b, 0600)
-		}
-	}
-	f.Seconds, _ = strconv.ParseFloat(strings.TrimSpace(string(b)), 64)
-	for _, x := range []string{strings.TrimSuffix(k, filepath.Ext(k)) + ".jpg", strings.TrimSuffix(k, filepath.Ext(k)) + ".png", stem + ".jpg"} {
-		if i, e := os.Stat(x); e == nil && i.Size() > 0 && i.Size() < 16<<20 {
-			f.Art = x
-			return f
-		}
-	}
-	b = run("ffmpeg", "-nostdin", "-v", "error", "-protocol_whitelist", "file", "-ss", fmt.Sprintf("%.3f", f.Seconds*.22), "-i", k, "-frames:v", "1", "-vf", "scale=1120:-2", "-q:v", "3", "-f", "image2pipe", "-vcodec", "mjpeg", "pipe:1")
-	if len(b) > 0 && os.WriteFile(stem+".jpg", b, 0600) == nil {
-		f.Art = stem + ".jpg"
-	}
-	return f
-}
-func (a *app) refresh() {
-	if a.scan {
-		a.rescan = true
-		return
-	}
-	a.scan = true
-	roots, files, d := slices.Clone(a.Roots), slices.Clone(a.Files), a.dir
-	previous := slices.Clone(a.paths)
-	go func() {
-		seen := map[string]bool{}
-		var found []string
-		type scanJob struct {
-			path string
-			info os.FileInfo
-		}
-		jobs := make(chan scanJob, 8)
-		var workers sync.WaitGroup
-		for range 2 {
-			workers.Add(1)
-			go func() {
-				defer workers.Done()
-				for job := range jobs {
-					f := inspect(job.path, d, job.info)
-					mygo.RunOnMain(func() {
-						if _, ok := a.items[job.path]; !ok {
-							a.paths = append(a.paths, job.path)
-						}
-						a.items[job.path] = f
-						delete(a.images, job.path)
-						if a.win != nil {
-							a.win.Invalidate()
-						}
-					})
-				}
-			}()
-		}
-		visit := func(k string, i os.FileInfo, e error) error {
-			if e != nil || !i.Mode().IsRegular() || seen[k] || !slices.Contains([]string{".mp4", ".mkv", ".webm", ".avi", ".mov", ".m4v", ".ts", ".ogv", ".mpg"}, strings.ToLower(filepath.Ext(k))) {
-				return nil
-			}
-			seen[k] = true
-			found = append(found, k)
-			jobs <- scanJob{k, i}
-			return nil
-		}
-		for _, root := range append(files, roots...) {
-			if _, err := os.Stat(root); err != nil {
-				// An unplugged drive or temporarily unavailable folder should
-				// not erase its entries from the current library view.
-				for _, path := range previous {
-					rel, err := filepath.Rel(root, path)
-					if (path == root || err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))) && !seen[path] {
-						seen[path] = true
-						found = append(found, path)
-					}
-				}
-				continue
-			}
-			filepath.Walk(root, visit)
-		}
-		close(jobs)
-		workers.Wait()
-		mygo.RunOnMain(func() {
-			a.scan = false
-			if a.rescan {
-				a.rescan = false
-				a.refresh()
-			}
-			a.paths = found
-			for k := range a.items {
-				if !seen[k] {
-					delete(a.items, k)
-					delete(a.images, k)
-				}
-			}
-			slices.SortStableFunc(a.paths, func(x, y string) int { return cmpStamp(a.items[x], a.items[y]) })
-			if err := a.saveIndex(); err != nil {
-				fmt.Fprintln(os.Stderr, "tonton: save index:", err)
-			}
-			if a.win != nil {
-				a.win.Invalidate()
-			}
-		})
-	}()
-}
 func cmpStamp(x, y film) int {
 	if x.Stamp > y.Stamp {
 		return -1
@@ -388,10 +268,17 @@ func (a *app) art(k string) ui.ImageSource {
 	if len(a.images) > 60 {
 		clear(a.images)
 	}
-	b, e := os.ReadFile(a.items[k].Art)
 	var src ui.ImageSource
-	if e == nil {
-		if cfg, _, e := image.DecodeConfig(bytes.NewReader(b)); e == nil && int64(cfg.Width)*int64(cfg.Height) < 16000000 {
+	art := a.items[k].Art
+	cacheArt := cacheArtPath(a.dir, art)
+	allowed := a.dir == "" || allowedFilmArt(a.dir, k, art)
+	if cacheArt {
+		if st, e := os.Lstat(filepath.Join(a.dir, "art")); e != nil || !st.IsDir() || st.Mode()&os.ModeSymlink != 0 {
+			allowed = false
+		}
+	}
+	if allowed && (!a.libraryPathUnavailable(k) || cacheArt) {
+		if b, e := readLibraryFile(art, maxPosterBytes); e == nil && validPosterData(b) {
 			src, _ = ui.DecodeImage(b)
 		}
 	}
@@ -399,29 +286,61 @@ func (a *app) art(k string) ui.ImageSource {
 	return src
 }
 func (a *app) play(k string) { a.openVideo(k, k) }
-func (a *app) openVideo(k, path string) {
+func (a *app) openVideo(k, path string) bool {
 	if a.cancel != nil {
-		return
+		return false
 	}
-	a.retry = ""
-	a.stop()
-	a.notice = ""
-	var e error
-	if strings.HasPrefix(k, "https://") || strings.HasPrefix(k, "http://") {
+	// Refuse a stale/unmounted source or malformed URL before touching an
+	// existing player. Runtime errors still flow through the recovery UI.
+	if err := a.validateLibraryPlaybackPath(k); err != nil {
+		a.notice = err.Error()
+		return false
+	}
+	remote := strings.HasPrefix(k, "https://") || strings.HasPrefix(k, "http://")
+	var hostname string
+	if remote {
 		u, err := url.Parse(k)
-		if err != nil || u.Hostname() == "" || u.User != nil {
+		if err != nil || u.Hostname() == "" || u.User != nil || u.Scheme != "https" && u.Scheme != "http" {
 			a.notice = "Enter an HTTP or HTTPS video URL"
-			return
+			return false
 		}
-		a.p, e = openPlayback(k, true, a.PlaybackBackend, a.HardwareDecode)
-		k = ""
-		a.items[""] = film{Name: u.Hostname()}
+		hostname = u.Hostname()
 	} else {
-		a.p, e = openPlayback(path, false, a.PlaybackBackend, a.HardwareDecode)
+		info, err := os.Stat(path)
+		if err != nil || !info.Mode().IsRegular() {
+			if err == nil {
+				err = fmt.Errorf("File is not a regular video")
+			}
+			if a.p == nil {
+				a.failed(k, err)
+			} else {
+				a.notice, _ = playbackFailure(k, err)
+			}
+			return false
+		}
 	}
-	if e != nil {
-		a.failed(k, e)
-		return
+	// Both engines initially hold playback until the player surface or
+	// explicit Play() starts it. Keep the old player if creation fails.
+	if remote {
+		path = k
+	}
+	next, err := openPlayback(path, remote, a.PlaybackBackend, a.HardwareDecode)
+	if err != nil {
+		if a.p == nil {
+			a.failed(k, err)
+		} else {
+			a.notice, _ = playbackFailure(k, err)
+		}
+		return false
+	}
+	// The new player owns its decoder now. Close the previous player only
+	// after the new engine has been successfully constructed.
+	a.stop()
+	a.retry, a.notice = "", ""
+	a.p = next
+	if remote {
+		k = ""
+		a.items[""] = film{Name: hostname}
 	}
 	a.now = k
 	a.loaded = false
@@ -437,12 +356,12 @@ func (a *app) openVideo(k, path string) {
 			a.loadSidecar(k)
 		}
 	}
-	if k == "" {
-		return
+	if k != "" {
+		a.Recent = append([]string{k}, remove(a.Recent, k)...)
+		a.When[k] = time.Now().Unix()
+		a.save()
 	}
-	a.Recent = append([]string{k}, remove(a.Recent, k)...)
-	a.When[k] = time.Now().Unix()
-	a.save()
+	return true
 }
 func (a *app) stop() {
 	a.hud = playerHUD{}
@@ -469,7 +388,7 @@ func (a *app) stop() {
 	if a.watchPending {
 		a.watchPending = false
 		if a.win != nil {
-			a.refresh()
+			a.refreshLibrary(false)
 		}
 	}
 }

@@ -298,8 +298,7 @@ func (a *app) pollCompatibility(c *ui.Context) {
 			a.retry = job.key
 			return
 		}
-		a.openVideo(job.key, job.lease.path)
-		if a.p != nil {
+		if a.openVideo(job.key, job.lease.path) {
 			a.temp = job.lease.path
 			a.tempLease = job.lease
 		} else {

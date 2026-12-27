@@ -275,50 +275,7 @@ func (s screen) grid(ids []string) {
 }
 func (s screen) content() {
 	a, c := s.app, s.c
-	var ids []string
-	src := a.paths
-	if a.query == "" {
-		switch a.page {
-		case "My List":
-			src = a.Saved
-		case "History":
-			src = a.Recent
-		case "Playlists":
-			src = a.Lists[a.collection]
-		}
-	}
-	for _, k := range src {
-		f, ok := a.items[k]
-		if !ok {
-			continue
-		}
-		if a.query != "" {
-			if !strings.Contains(strings.ToLower(k+" "+f.Name), strings.ToLower(a.query)) {
-				continue
-			}
-		} else {
-			if a.page == "Library" {
-				if a.series != "" {
-					if f.Ep == "" || f.Name != a.series {
-						continue
-					}
-				} else if (a.filter != "" && a.filter != "All" && a.filter != kind(f)) || a.limit > 0 && (f.Seconds <= 0 || f.Seconds > float64(a.limit*60)) {
-					continue
-				}
-			}
-			if a.page == "Folders" && a.folder != "" && filepath.Dir(k) != a.folder {
-				continue
-			}
-		}
-		ids = append(ids, k)
-	}
-	if a.page == "Library" && a.query == "" {
-		if a.series == "" {
-			ids = a.group(ids)
-		} else {
-			slices.SortStableFunc(ids, func(x, y string) int { return epIndex(a.items[x].Ep) - epIndex(a.items[y].Ep) })
-		}
-	}
+	ids := a.visibleLibraryIDs()
 	if len(ids) > 30 {
 		if a.offset >= len(ids) {
 			a.offset = 0
@@ -410,6 +367,9 @@ func (s screen) content() {
 			} else {
 				s.btn("Back to "+a.page, func() { a.series = ""; a.folder = "" })
 				if !tv {
+					// The query result is immutable while cached; sort
+					// only this visible page just as before.
+					ids = slices.Clone(ids)
 					slices.Sort(ids)
 				}
 				if tv && len(ids) > 0 {
