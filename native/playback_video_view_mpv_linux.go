@@ -51,3 +51,17 @@ func (p *mpvPlayer) SetVideoAspect(aspect string) bool {
 	}
 	return p.set("video-aspect-override", aspect, "Video aspect")
 }
+
+func (p *mpvPlayer) RenderQuality() int { return int(p.quality.Load()) }
+func (p *mpvPlayer) SetRenderQuality(mode int) bool {
+	if mode < videoQualityAuto || mode > videoQualityFull || p.closing.Load() {
+		return false
+	}
+	if old := p.quality.Swap(int32(mode)); old != int32(mode) {
+		p.requestRedraw()
+		if notify := p.frameNotifier.Load(); notify != nil {
+			(*notify)()
+		}
+	}
+	return true
+}

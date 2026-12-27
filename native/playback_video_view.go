@@ -12,6 +12,19 @@ type videoViewState struct {
 	Rotation int
 	Aspect   string
 }
+
+const (
+	videoQualityAuto = iota
+	videoQualityPerformance
+	videoQualityFull
+)
+
+var videoQualityNames = []string{"Auto (up to 1080p)", "Performance (up to 720p)", "Full display (up to 4K)"}
+
+type videoQualityControls interface {
+	RenderQuality() int
+	SetRenderQuality(int) bool
+}
 type videoViewControls interface {
 	VideoView() videoViewState
 	SetVideoFill(bool) bool
@@ -68,6 +81,9 @@ func (s screen) videoViewMenu() {
 		}
 	})
 	s.menuRow("Aspect  "+v.Aspect, func() { a.popup("Video aspect", "", a.x, a.y) })
+	if _, ok := a.p.(videoQualityControls); ok {
+		s.menuRow("Resolution", func() { a.popup("Render quality", "", a.x, a.y) })
+	}
 	s.menuRow("Rotate left  90°", func() {
 		if !p.SetVideoRotation((p.VideoView().Rotation + 270) % 360) {
 			a.notice = "Rotation unavailable."
@@ -93,6 +109,24 @@ func (s screen) videoAspectMenu() {
 		s.trackRow("aspect:"+v, v, p.VideoView().Aspect == v, func() {
 			if !p.SetVideoAspect(v) {
 				a.notice = "Aspect unavailable."
+			}
+		})
+	}
+}
+
+func (s screen) videoQualityMenu() {
+	a := s.app
+	p, ok := a.p.(videoQualityControls)
+	if !ok {
+		return
+	}
+	s.menuRow("Back", func() { a.popup("Video view", "", a.x, a.y) })
+	for i, label := range videoQualityNames {
+		s.trackRow("quality:"+strconv.Itoa(i), label, p.RenderQuality() == i, func() {
+			if !p.SetRenderQuality(i) {
+				a.notice = "Resolution unavailable."
+			} else {
+				a.renderQuality = i
 			}
 		})
 	}

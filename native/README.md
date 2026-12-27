@@ -58,3 +58,5 @@ The development branch builds a private prerelease package by default (0.1.6~dev
 File-manager opening, multiple video arguments and native file drop now play the first selected video and queue the rest; folder selection remains library indexing. Ctrl+O opens local video(s), Ctrl+Shift+O adds a folder, Ctrl+N opens a stream, Ctrl+F focuses library search, and M toggles mute while restoring the previous audible volume. The complete playlist remains in order across pagination.
 
 Video view includes fit/fill, aspect correction and safe quarter-turn rotation with source orientation preserved. Local HLS over HTTP was tested with real decoded segment markers; malformed remote playlist and redirect attempts to local files were refused. The Advanced audio-device menu is session-scoped.
+
+Resolution caps are available under Video view (720p performance, 1080p automatic, 4K full display). Playback information distinguishes decoded source dimensions from the actual raster surface. The display cap does not assert physical GPU performance.

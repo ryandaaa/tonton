@@ -260,12 +260,15 @@ type mpvPlayer struct {
 	closeOnce                                                      sync.Once
 	closing, wantedPause, frameReady                               atomic.Bool
 	target                                                         atomic.Uint64
+	renderedTarget                                                 atomic.Uint64
+	quality                                                        atomic.Int32
 	snapshot                                                       atomic.Pointer[mpvSnapshot]
 	actionMu                                                       sync.Mutex
 	actions                                                        []mpvAction
 	frameMu                                                        sync.Mutex
 	latest, displayed                                              *image.RGBA
 	freeFrames                                                     []*image.RGBA
+	freeFrameBytes                                                 int64
 	bitmap                                                         *ui.Bitmap // main/UI thread only
 	frameCount                                                     atomic.Uint64
 	originalAudio                                                  atomic.Int64
@@ -727,7 +730,8 @@ func (p *mpvPlayer) Diagnostics() playbackDiagnostics {
 	} else if hw == "" {
 		hw = "Not reported"
 	}
-	return playbackDiagnostics{Engine: "libmpv", Renderer: p.rendererDescription, Hardware: hw, DecodedDrops: state.decoderDrops, OutputDrops: state.outputDrops, Rendered: p.frameCount.Load(), UIReplaced: p.uiReplaced.Load(), HiddenSkipped: p.hiddenSkipped.Load(), UIConsumed: p.uiConsumed.Load()}
+	out := p.renderedTarget.Load()
+	return playbackDiagnostics{SurfaceWidth: int(out >> 32), SurfaceHeight: int(out & 0xffffffff), Engine: "libmpv", Renderer: p.rendererDescription, Hardware: hw, DecodedDrops: state.decoderDrops, OutputDrops: state.outputDrops, Rendered: p.frameCount.Load(), UIReplaced: p.uiReplaced.Load(), HiddenSkipped: p.hiddenSkipped.Load(), UIConsumed: p.uiConsumed.Load()}
 }
 func (p *mpvPlayer) LastNotice() string { return p.state().notice }
 func (p *mpvPlayer) SelectTrack(kind string, id int64) bool {
@@ -983,6 +987,7 @@ func (p *mpvPlayer) renderLoop(mode string, init chan<- error) {
 		}
 		failures = 0
 		oldTarget = target
+		p.renderedTarget.Store(target)
 		p.redrawDone.Store(epoch)
 		p.staleSurface.Store(false)
 		// rgb0's final channel is undefined; always publish opaque RGBA.
@@ -992,9 +997,7 @@ func (p *mpvPlayer) renderLoop(mode string, init chan<- error) {
 		p.frameMu.Lock()
 		if p.latest != nil {
 			p.uiReplaced.Add(1)
-			if len(p.freeFrames) < 3 {
-				p.freeFrames = append(p.freeFrames, p.latest)
-			}
+			p.recycleFrameLocked(p.latest)
 		}
 		p.latest = frame
 		p.frameMu.Unlock()
@@ -1007,41 +1010,62 @@ func (p *mpvPlayer) renderLoop(mode string, init chan<- error) {
 		}
 	}
 }
+
+const maxFreeFrameBytes int64 = 48 << 20
+
 func (p *mpvPlayer) frameBuffer(w, h int) *image.RGBA {
 	p.frameMu.Lock()
-	defer p.frameMu.Unlock()
-	for i := len(p.freeFrames) - 1; i >= 0; i-- {
-		f := p.freeFrames[i]
-		p.freeFrames = append(p.freeFrames[:i], p.freeFrames[i+1:]...)
-		if f.Rect.Dx() == w && f.Rect.Dy() == h {
-			return f
+	for len(p.freeFrames) > 0 {
+		i := len(p.freeFrames) - 1
+		frame := p.freeFrames[i]
+		p.freeFrames[i] = nil
+		p.freeFrames = p.freeFrames[:i]
+		p.freeFrameBytes -= int64(len(frame.Pix))
+		if frame.Rect.Dx() == w && frame.Rect.Dy() == h {
+			p.frameMu.Unlock()
+			return frame
 		}
 	}
+	p.frameMu.Unlock()
+	// Never allocate a large new surface while the UI needs the mailbox lock.
 	size := w * h * 4
 	raw := make([]byte, size+63)
 	offset := int((-uintptr(unsafe.Pointer(&raw[0]))) & 63)
 	return &image.RGBA{Pix: raw[offset : offset+size], Stride: w * 4, Rect: image.Rect(0, 0, w, h)}
 }
-func (p *mpvPlayer) recycleFrame(frame *image.RGBA) {
+func (p *mpvPlayer) recycleFrameLocked(frame *image.RGBA) {
 	if frame == nil {
 		return
 	}
-	p.frameMu.Lock()
-	defer p.frameMu.Unlock()
-	if len(p.freeFrames) < 3 {
+	size := int64(len(frame.Pix))
+	if len(p.freeFrames) < 3 && size <= maxFreeFrameBytes-p.freeFrameBytes {
 		p.freeFrames = append(p.freeFrames, frame)
+		p.freeFrameBytes += size
 	}
 }
-func surfaceSize(w, h float32) (int, int) {
+func (p *mpvPlayer) recycleFrame(frame *image.RGBA) {
+	p.frameMu.Lock()
+	defer p.frameMu.Unlock()
+	p.recycleFrameLocked(frame)
+}
+func surfaceSize(w, h float32) (int, int) { return surfaceSizeQuality(w, h, videoQualityAuto) }
+func surfaceSizeQuality(w, h float32, quality int) (int, int) {
+	maxW, maxH := 1920, 1080
+	switch quality {
+	case videoQualityPerformance:
+		maxW, maxH = 1280, 720
+	case videoQualityFull:
+		maxW, maxH = 3840, 2160
+	}
 	wi, hi := max(2, int(w)), max(2, int(h))
-	// Experimental CPU renderer: cap to 1080p while measuring throughput.
-	if scale := min(1., min(1920./float64(wi), 1080./float64(hi))); scale < 1 {
+	if scale := min(1., min(float64(maxW)/float64(wi), float64(maxH)/float64(hi))); scale < 1 {
 		wi = max(2, int(float64(wi)*scale))
 		hi = max(2, int(float64(hi)*scale))
 	}
-	wi = min(1920, max(16, (wi+15)&^15))
+	wi = min(maxW, max(16, (wi+15)&^15))
 	return wi, hi
 }
+
 func (p *mpvPlayer) requestRedraw() {
 	p.redrawWanted.Add(1)
 	select {
@@ -1065,7 +1089,7 @@ func (p *mpvPlayer) SetSurfaceHidden(hidden bool) {
 	}
 }
 func (p *mpvPlayer) Surface(c *ui.Context, w, h float32) ui.Element {
-	wi, hi := surfaceSize(w*c.Zoom(), h*c.Zoom())
+	wi, hi := surfaceSizeQuality(w*c.Zoom(), h*c.Zoom(), int(p.quality.Load()))
 	target := uint64(wi)<<32 | uint64(hi)
 	if p.target.Swap(target) != target {
 		p.requestRedraw()
@@ -1087,9 +1111,7 @@ func (p *mpvPlayer) Surface(c *ui.Context, w, h float32) ui.Element {
 			p.bitmap.Update(frame)
 		}
 		p.frameMu.Lock()
-		if p.displayed != nil && len(p.freeFrames) < 3 {
-			p.freeFrames = append(p.freeFrames, p.displayed)
-		}
+		p.recycleFrameLocked(p.displayed)
 		p.displayed = frame
 		p.frameMu.Unlock()
 	}

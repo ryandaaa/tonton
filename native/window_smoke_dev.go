@@ -1,4 +1,4 @@
-//go:build tonton_smoke
+//go:build tonton_smoke && linux && (amd64 || arm64)
 
 package main
 
@@ -15,6 +15,10 @@ import (
 // progress; it is not a physical graphics or display-smoothness test.
 func (a *app) startWindowSmoke() {
 	if os.Getenv("TONTON_NATIVE_SMOKE") != "1" || a.win == nil {
+		return
+	}
+	if os.Getenv("TONTON_NATIVE_LONG_SOAK_MINUTES") != "" {
+		a.startWindowLongSoak()
 		return
 	}
 	if os.Getenv("TONTON_NATIVE_BENCHMARK") == "1" {

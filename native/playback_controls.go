@@ -268,6 +268,9 @@ func (s screen) playbackDiagnosticMenu() {
 	if w > 0 && h > 0 {
 		row("Source", fmt.Sprintf("%d × %d", w, h))
 	}
+	if d.SurfaceWidth > 0 && d.SurfaceHeight > 0 {
+		row("Rendered surface", fmt.Sprintf("%d × %d", d.SurfaceWidth, d.SurfaceHeight))
+	}
 	if out, ok := a.p.(audioOutputControls); ok && out.AudioOutputDriver() != "" {
 		row("Audio driver", out.AudioOutputDriver())
 	}

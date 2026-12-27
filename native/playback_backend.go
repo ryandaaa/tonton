@@ -60,6 +60,7 @@ type playbackDiagnostics struct {
 	DecodedDrops, OutputDrops           int64
 	Rendered, UIReplaced, HiddenSkipped uint64
 	UIConsumed                          uint64
+	SurfaceWidth, SurfaceHeight         int
 }
 type diagnosticPlayer interface{ Diagnostics() playbackDiagnostics }
 
