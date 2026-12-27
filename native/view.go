@@ -90,9 +90,14 @@ func (a *app) view(c *ui.Context) {
 	if a.Light {
 		s.bg, s.paper, s.soft, s.ink, s.mut = ui.Hex("#e1eaf5"), ui.Hex("#fafbfe"), ui.Hex("#edf0f6"), ui.Hex("#19202b"), ui.Hex("#657185")
 	}
+	if c.Shortcut(0, ui.KeyF11) {
+		a.setFullscreen(!a.full)
+	}
 	if c.Shortcut(0, ui.KeyEscape) {
 		if a.opened {
 			a.opened = false
+		} else if a.full {
+			a.setFullscreen(false)
 		} else if a.p != nil {
 			s.exit()
 		} else {
@@ -555,6 +560,18 @@ func (s screen) overlay(t, w, h float32) {
 					}
 					item(l, func() { a.limit = n })
 				}
+			case "Audio & subtitles":
+				if a.trackCancel != nil {
+					item("Cancel audio preparation", a.cancelTrack)
+				}
+				item("Choose audio file…", a.switchAudio)
+				if a.audioPath != "" {
+					item("Use original audio", a.originalAudio)
+				}
+				item("Choose subtitle file…", a.chooseSubtitle)
+				if a.subtitlePath != "" {
+					item("Turn subtitles off", func() { a.cues = nil; a.subtitlePath = "" })
+				}
 			case "Playback speed":
 				for _, r := range []float64{.75, 1, 1.25, 1.5, 2} {
 					item(fmt.Sprint(r, "×"), func() { a.Rate = r })
@@ -617,6 +634,10 @@ func (s screen) player() {
 	if p.Ready() && !a.loaded {
 		a.loaded = true
 		p.SetRate(a.Rate)
+		if a.pausedOnLoad {
+			p.Pause()
+			a.pausedOnLoad = false
+		}
 		if a.now != "" && a.Pos[a.now] > 0 {
 			p.Seek(time.Duration(a.Pos[a.now] * 1e9))
 		}
@@ -642,8 +663,23 @@ func (s screen) player() {
 		}
 		a.motion = time.Now()
 	}
-	if c.Shortcut(0, ui.KeySpace) {
+	if !a.opened && c.Shortcut(0, ui.KeyEnter) {
+		a.setFullscreen(!a.full)
+	}
+	if !a.opened && c.Shortcut(0, ui.KeySpace) {
 		togglePlay()
+	}
+	if !a.opened && c.Shortcut(0, ui.KeyUp) {
+		a.Volume = min(1, a.Volume+.05)
+		p.SetVolume(a.Volume)
+		a.save()
+		a.motion = time.Now()
+	}
+	if !a.opened && c.Shortcut(0, ui.KeyDown) {
+		a.Volume = max(0, a.Volume-.05)
+		p.SetVolume(a.Volume)
+		a.save()
+		a.motion = time.Now()
 	}
 	secs, d := p.Position().Seconds(), p.Duration().Seconds()
 	jump := func(sec float64) { p.Seek(time.Duration(max(0, min(d, sec)) * 1e9)); a.motion = time.Now() }
@@ -669,42 +705,64 @@ func (s screen) player() {
 	visible := !p.Playing() || time.Since(a.motion) < 3*time.Second || y > h-115
 	alpha := s.motionValue(root, "chrome", visible, 160)
 	root.Children(func() {
-		ui.Video(c, p).Absolute().Left(0).Top(0).Size(s.w, h).Fit(ui.Contain).OnClick(togglePlay)
-		if alpha <= 0 {
-			return
+		video := ui.Video(c, p).Absolute().Left(0).Top(0).Size(s.w, h).Fit(ui.Contain).OnClick(togglePlay)
+		if video.RightClicked() {
+			a.popup("Audio & subtitles", "", x, y)
 		}
-		ui.Row(c).Absolute().Top(0).Left(0).Width(s.w).Height(96).Gradient(ui.RGBA(0, 0, 0, .85), ui.Transparent, 180).AlignItems(ui.Center).Padding(0, 30).Gap(16).Opacity(alpha).Children(func() { s.icon("Back", s.exit); s.txt(a.items[a.now].Name, 20).Grow(1) })
-		ui.Column(c).Grow(1)
-		ui.Column(c).Absolute().Left(0).Bottom(0).Width(s.w).Gradient(ui.Transparent, ui.RGBA(0, 0, 0, .9), 180).Padding(42, 35, 24, 35).Opacity(alpha).Gap(10).Children(func() {
-			ui.Row(c).AlignItems(ui.Center).Gap(14).Children(func() {
-				s.txt(clock(secs), 14)
-				a.seek = secs
-				if ui.Slider(c, &a.seek, 0, math.Max(d, 1)).Grow(1).Label("Seek").Changed() {
-					jump(a.seek)
-				}
-				s.txt(clock(d), 14)
-			})
-			ui.Row(c).Gap(14).AlignItems(ui.Center).Children(func() {
-				s.btn("−10", func() { jump(secs - 10) })
-				n := "Play"
-				if p.Playing() {
-					n = "Pause"
-				}
-				s.icon(n, togglePlay)
-				s.btn("+10", func() { jump(secs + 10) })
-				s.txt("Volume", 13)
-				if ui.Slider(c, &a.Volume, 0, 1).Width(115).Changed() {
-					p.SetVolume(a.Volume)
-				}
-				ui.Column(c).Grow(1)
-				s.btn(fmt.Sprint(a.Rate, "×"), func() {
-					rates := []float64{.75, 1, 1.25, 1.5, 2}
-					a.Rate = rates[(slices.Index(rates, a.Rate)+1)%len(rates)]
-					p.SetRate(a.Rate)
+		if sub := subtitleAt(a.cues, p.Position()); sub != "" {
+			ui.Row(c).Absolute().Left(0).Bottom(112).Width(s.w).Center().Children(func() {
+				ui.Column(c).Background(ui.RGBA(0, 0, 0, .78)).Radius(5).Padding(5, 12).AlignItems(ui.Center).Gap(2).Children(func() {
+					for _, line := range strings.Split(sub, "\n") {
+						s.txt(line, 22)
+					}
 				})
-				s.icon("Expand", func() { a.full = !a.full; a.win.SetFullScreen(a.full) })
 			})
-		})
+		}
+		if alpha > 0 {
+			ui.Row(c).Absolute().Top(0).Left(0).Width(s.w).Height(96).Gradient(ui.RGBA(0, 0, 0, .85), ui.Transparent, 180).AlignItems(ui.Center).Padding(0, 30).Gap(16).Opacity(alpha).Children(func() { s.icon("Back", s.exit); s.txt(a.items[a.now].Name, 20).Grow(1) })
+			ui.Column(c).Grow(1)
+			ui.Column(c).Absolute().Left(0).Bottom(0).Width(s.w).Gradient(ui.Transparent, ui.RGBA(0, 0, 0, .9), 180).Padding(42, 35, 24, 35).Opacity(alpha).Gap(10).Children(func() {
+				ui.Row(c).AlignItems(ui.Center).Gap(14).Children(func() {
+					s.txt(clock(secs), 14)
+					a.seek = secs
+					if ui.Slider(c, &a.seek, 0, math.Max(d, 1)).Grow(1).Label("Seek").Changed() {
+						jump(a.seek)
+					}
+					s.txt(clock(d), 14)
+				})
+				ui.Row(c).Gap(14).AlignItems(ui.Center).Children(func() {
+					s.btn("−10", func() { jump(secs - 10) })
+					n := "Play"
+					if p.Playing() {
+						n = "Pause"
+					}
+					s.icon(n, togglePlay)
+					s.btn("+10", func() { jump(secs + 10) })
+					s.txt("Volume", 13)
+					if ui.Slider(c, &a.Volume, 0, 1).Width(115).Changed() {
+						p.SetVolume(a.Volume)
+					}
+					ui.Column(c).Grow(1)
+					s.btn(fmt.Sprint(a.Rate, "×"), func() {
+						rates := []float64{.75, 1, 1.25, 1.5, 2}
+						a.Rate = rates[(slices.Index(rates, a.Rate)+1)%len(rates)]
+						p.SetRate(a.Rate)
+					})
+					s.btn("Audio & subtitles", func() { a.popup("Audio & subtitles", "", s.w-290, h-390) })
+					s.icon("Expand", func() { a.setFullscreen(!a.full) })
+				})
+			})
+		}
+		if msg := a.playerNotice(); msg != "" {
+			ui.Row(c).Absolute().Top(90).Left(24).Background(ui.RGBA(0, 0, 0, .8)).Radius(8).Padding(8, 14).Children(func() { s.txt(msg, 14) })
+		}
+		if a.opened {
+			s.paper = ui.Hex("#202735")
+			s.soft = ui.Hex("#303847")
+			s.ink = ui.Hex("#f1f4fa")
+			s.mut = ui.Hex("#a6afbd")
+			s.overlay(1, s.w, h)
+		}
 	})
 	c.After(time.Millisecond * 100)
 }

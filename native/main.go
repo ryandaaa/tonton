@@ -51,6 +51,11 @@ type state struct {
 }
 type app struct {
 	filter, retry, temp, pending string
+	trackCancel                  context.CancelFunc
+	trackID                      uint64
+	audioPath, subtitlePath      string
+	cues                         []subtitleCue
+	pausedOnLoad                 bool
 	cancel                       context.CancelFunc
 	state
 	dir, page, query, notice, chosen, menu, subject, draft, collection, folder, series, now string
@@ -340,6 +345,10 @@ func (a *app) openVideo(k, path string) {
 	a.save()
 }
 func (a *app) stop() {
+	a.cancelTrack()
+	a.audioPath, a.subtitlePath = "", ""
+	a.cues = nil
+	a.pausedOnLoad = false
 	if a.p == nil {
 		return
 	}

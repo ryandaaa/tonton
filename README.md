@@ -1,6 +1,6 @@
 # tonton
 
-[Native desktop app 0.1.1](native/README.md) • [Build package](native/packaging/debian.sh)
+[Native desktop app 0.1.2](native/README.md) • [Build package](native/packaging/debian.sh)
 
 ![Native desktop](native/docs/home.jpg)
 

@@ -1,14 +1,14 @@
 # tonton
 
-Native desktop video player, 0.1.1. The Go app uses MyGo and the platform media backend (GStreamer on Linux). The HTML study in mockup/ is separate. The native app does not load a browser, download artwork or include demo films.
+Native desktop video player, 0.1.2. The Go app uses MyGo and the platform media backend (GStreamer on Linux). The HTML study in mockup/ is separate. The native app does not load a browser, download artwork or include demo films.
 
-On Debian 13 amd64 install the .deb with apt. Launch tonton and choose + → Open folder or Local video. You can also pass paths on the command line. Click artwork to inspect, hover for Play, right-click to save or add to playlists. Space pauses, arrows seek ten seconds and Escape returns. Use Settings to refresh after file changes.
+On Debian 13 amd64 install the .deb with apt. Launch tonton and choose + → Open folder or Local video. You can also pass paths on the command line. Click artwork to inspect, hover for Play, right-click to save or add to playlists. Space pauses, left/right seek ten seconds and up/down adjust volume by 5%. Enter toggles fullscreen during playback, F11 toggles it throughout the app, and Escape leaves fullscreen or returns to the library. Right-click the video or use Audio & subtitles to choose a local audio file or SRT/VTT subtitles. Use Settings to refresh after file changes.
 
 The index is rebuilt from selected paths at launch. FFmpeg and ffprobe generate local artwork and duration caches. Name episodes like Series.S01E02.mp4 and optional artwork Series.S01E02.jpg. Library paths, watch history, resume positions and cached frames are ordinary local files in the user config directory under tonton. Use a single instance. Stream URLs are not saved to the library. Only open trusted media and URLs. Format and stream support depend on installed codecs.
 
 Build with Go 1.27.3 and run go test ./... or MEDIA=1 go test ./... for the FFmpeg and GStreamer integration test. Run sh packaging/debian.sh for a Debian package. Linux is the tested build target. Screenshots use sample artwork for demonstration only.
 
-This first build does not include Telegram, online metadata, automatic folder watching, explicit subtitle/audio track selection or full parity with the prototype.
+This first build does not include Telegram, online metadata, automatic folder watching, embedded subtitle/audio track selection or full parity with the prototype.
 
 ## Native milestones
 
@@ -25,3 +25,7 @@ Shared design decisions include Onest, a narrow navigation rail, a 6 px panel ga
 Library replaces the two media routes. Episode markers override duration. Non-episodes at least one hour long, or at least twenty minutes with a year in the title, are estimated as movies. Remaining files appear under Other. A title match is a heuristic. Similar show names can merge. Search still finds individual files.
 
 On local decoder failure, Compatibility copy converts the first video and optional first audio track to temporary VP8/Vorbis WebM via FFmpeg. This runs locally and can require substantial time and free disk space. Other tracks, HDR and subtitle streams are not preserved in the copy. The original stays unchanged. Tonton removes the temporary file when playback closes normally. A crash may leave a compat-*.webm file in the config directory. This option does not apply to network streams.
+
+## 0.1.2
+
+External SRT and WebVTT subtitles are rendered as plain text and follow playback time, including after seeking. Styling and embedded subtitle tracks are not supported. External audio replaces the original audio through a temporary local MKV prepared by FFmpeg. Video is copied and audio is encoded to AAC. Preparation needs free disk space and works with local videos only. Playback position and pause state are preserved when switching. The temporary file is removed on normal close. A crash can leave a tonton-audio-*.mkv file in the system temporary directory.
