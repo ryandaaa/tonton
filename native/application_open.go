@@ -39,14 +39,7 @@ func (a *app) collectOpenPaths(paths []string) (videos []string, changed bool) {
 	return videos, changed
 }
 func (a *app) openPathBatch(videos []string) bool {
-	if len(videos) == 0 {
-		return false
-	}
-	if !a.openVideo(videos[0], videos[0]) {
-		return false
-	}
-	a.queue = playlistQueue(videos[1:], "")
-	return true
+	return a.startOrderedQueue(videos, "")
 }
 func (a *app) acceptDroppedPaths(paths []string) {
 	videos, changed := a.collectOpenPaths(paths)

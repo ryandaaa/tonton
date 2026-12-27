@@ -1,6 +1,6 @@
 # tonton
 
-Native desktop video player, 0.1.5. The Go app uses MyGo and the platform media backend (GStreamer on Linux). The HTML study in mockup/ is separate. The native app does not load a browser, download artwork or include demo films.
+Native desktop video player. The published stable version is 0.1.5; this development branch contains the experimental 0.1.6 work described below. The Go app uses MyGo and the platform media backend (GStreamer on Linux). The HTML study in mockup/ is separate. The native app does not load a browser, download artwork or include demo films.
 
 On Debian 13 amd64 install the .deb with apt. Launch tonton and choose + → Open folder or Local video. You can also pass paths on the command line. Click artwork to inspect, hover for Play, right-click to save or add to playlists. Space pauses, left/right seek ten seconds and up/down adjust volume by 5%. Enter toggles fullscreen during playback, F11 toggles it throughout the app, and Escape leaves fullscreen or returns to the library. Right-click the video or use Audio & subtitles to choose a local audio file or SRT/VTT subtitles. Use Settings to refresh after file changes.
 
@@ -8,7 +8,7 @@ The index is rebuilt from selected paths at launch. FFmpeg and ffprobe generate 
 
 Build with Go 1.27.3 and run go test ./... or MEDIA=1 go test ./... for the FFmpeg and GStreamer integration test. Run sh packaging/debian.sh for a Debian package. Linux is the tested build target. Screenshots use sample artwork for demonstration only.
 
-This first build does not include Telegram, online metadata, automatic folder watching, embedded subtitle/audio track selection or full parity with the prototype.
+The initial build did not include Telegram, online metadata, automatic folder watching or embedded track selection. Telegram sources and online metadata are not part of this development release.
 
 ## Native milestones
 
@@ -16,7 +16,7 @@ This first build does not include Telegram, online metadata, automatic folder wa
 
 The shell and panel tests use the MyGo headless renderer. Set SHOTS=1 only in a development environment with a writable /mnt/data folder and local demo stills. Regular tests do not need those stills.
 
-## Comparison with Nada 0.3.30
+## Historical comparison with Nada 0.3.30
 
 Shared design decisions include Onest, a narrow navigation rail, a 6 px panel gap, local-first artwork and a settings file. The sidebar uses 180 ms, details 200 ms and menus 140 ms. Reduced motion skips them. Theme colors switch immediately. The catalog pages through 30 local entries at a time. Unlike Nada, this version has manual refresh instead of a watcher, a basic playlist queue, no desktop media bus or connected account, and no release automation. Benchmarking actual display smoothness on Wayland is still pending.
 
@@ -60,3 +60,8 @@ File-manager opening, multiple video arguments and native file drop now play the
 Video view includes fit/fill, aspect correction and safe quarter-turn rotation with source orientation preserved. Local HLS over HTTP was tested with real decoded segment markers; malformed remote playlist and redirect attempts to local files were refused. The Advanced audio-device menu is session-scoped.
 
 Resolution caps are available under Video view (720p performance, 1080p automatic, 4K full display). Playback information distinguishes decoded source dimensions from the actual raster surface. The display cap does not assert physical GPU performance.
+
+
+Resolution preference is saved across application restarts. Series and playlists retain ordered previous and upcoming videos; while playing, N and P move to the next and previous available item while preserving pause. A finished video is marked watched; right-click to mark/unmark watched or clear a partial resume. Continue selects a partial episode or the first unwatched episode of the same series.
+
+When a local Linux desktop session bus is available, Tonton supports standard MPRIS controls (play/pause, seek, previous/next queued video, stop/restart, volume and rate). Only the current video's presentation title and playback state are shared with the local desktop; paths, URLs, library membership and artwork are not published. Isolated D-Bus tests passed both playback engines; physical GNOME media controls are part of device acceptance.

@@ -3,9 +3,11 @@ package main
 import (
 	"encoding/json"
 	"image/png"
+	"math"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -91,5 +93,39 @@ func TestRenderQualityPreferenceRoundTrip(t *testing.T) {
 		if restored.RenderQuality != videoQualityPerformance {
 			t.Fatal("settings preference did not update")
 		}
+	}
+}
+
+func TestSidebarWordmarkHierarchy(t *testing.T) {
+	a := newApp("")
+	tt := ui.NewTester(a.view, 1440, 920)
+	if _, ok := tt.Find("Tonton home"); ok {
+		t.Fatal("collapsed sidebar should show only hamburger")
+	}
+	if err := tt.Click("Menu"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(500 * time.Millisecond)
+	menu, mok := tt.Find("Menu")
+	logo, lok := tt.Find("Tonton home")
+	search, sok := tt.Find("Search videos")
+	if !mok || !lok || !sok {
+		t.Fatal("expanded wordmark/search missing", tt.Texts())
+	}
+	if logo.X < menu.X+menu.W || logo.X+logo.W > search.X || math.Abs(float64((menu.Y+menu.H/2)-(search.Y+search.H/2))) > 6 {
+		t.Fatalf("wrong wordmark hierarchy/alignment: menu=%v logo=%v search=%v", menu, logo, search)
+	}
+	if err := tt.Click("Tonton home"); err != nil {
+		t.Fatal(err)
+	}
+	if a.page != "Home" {
+		t.Fatal("sidebar logo not linked to home")
+	}
+	if err := tt.Click("Menu"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(500 * time.Millisecond)
+	if _, ok := tt.Find("Tonton home"); ok {
+		t.Fatal("wordmark remained after collapse")
 	}
 }

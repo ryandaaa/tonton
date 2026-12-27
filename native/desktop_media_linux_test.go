@@ -242,6 +242,14 @@ func TestDesktopMediaActualBus(t *testing.T) {
 	pump("next video loaded and remained paused", 8*time.Second, func() bool {
 		return a.now == next && a.loaded && a.p != original && !a.p.Playing() && m.snapshot.Load().id != id && status() == "Paused"
 	})
+	call("Previous")
+	pump("previous video loaded and remained paused", 8*time.Second, func() bool {
+		return a.now == path && a.loaded && !a.p.Playing() && m.snapshot.Load().id != id && status() == "Paused"
+	})
+	call("Next")
+	pump("next video again from ordered reverse navigation", 8*time.Second, func() bool {
+		return a.now == next && a.loaded && !a.p.Playing() && status() == "Paused"
+	})
 	call("Stop")
 	pump("stop then actual zero marker", 5*time.Second, func() bool {
 		return status() == "Stopped" && a.p.Position() < 250*time.Millisecond && matrixMarker(tt) == 0

@@ -149,8 +149,16 @@ func (a *app) view(c *ui.Context) {
 		s.w -= (pw + 6) * panel
 	}
 	root.Children(func() {
-		ui.Column(c).Width(sw).Padding(12, 14).Gap(5).Clip().Children(func() {
-			s.icon("Menu", func() { a.Wide = !a.Wide; a.save() })
+		ui.Column(c).Width(sw).Padding(16, 14, 12, 14).Gap(5).Clip().Children(func() {
+			// Keep the hamburger beside the wordmark inside the same rail.
+			// A constant internal header width avoids resizing the icon while
+			// the rail animates; the parent clips the wordmark when collapsed.
+			ui.Row(c.Key("sidebar heading")).Width(180).Height(43).Gap(8).AlignItems(ui.Center).Children(func() {
+				s.icon("Menu", func() { a.Wide = !a.Wide; a.save() })
+				if wide > 0 {
+					ui.Image(c, brand).Size(110, 30).Shrink(0).TextColor(s.ink).Opacity(wide).Label("Tonton home").Focusable().Cursor(ui.CursorPointer).OnClick(func() { a.nav("Home") })
+				}
+			})
 			ui.Column(c).Height(10)
 			for _, n := range []string{"Home", "Library", "My List", "History", "Folders", "Playlists", "Settings"} {
 				if n == "Settings" {
@@ -172,7 +180,6 @@ func (a *app) view(c *ui.Context) {
 		})
 		ui.Column(c).Grow(1).Basis(0).Clip().Radius(14).Background(s.paper).Padding(16, 28, 0).Gap(17).Children(func() {
 			ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-				ui.Image(c, brand).Size(114, 36).TextColor(s.ink).Margin(0, 16, 0, 0).OnClick(func() { a.nav("Home") })
 				ui.Row(c).Height(43).Grow(1).Basis(0).Radius(23).AlignItems(ui.Center).Gap(10).Background(s.soft).Padding(0, 16).Children(func() {
 					ui.Icon(c, icons["Search"]).Size(17, 17).TextColor(s.mut)
 					input := ui.TextInput(c, &a.query).Font("Onest").Label("Search videos").Placeholder("Search movies, series and folders").Grow(1).Background(s.soft).TextColor(s.ink).BorderWidth(0)
@@ -253,7 +260,7 @@ func (s screen) cover(k string, w, h float32, big bool) {
 			pad := min(30, w*.06)
 			ui.Column(c).Absolute().Bottom(0).Left(0).Width(w).Padding(pad).Gap(12).Children(func() {
 				if w > 480 && h > 260 {
-					s.txt(strings.ToUpper(f.Name), min(h*.165, w*1.57/float32(max(15, len([]rune(f.Name)))))).Font("Poster").TextColor(ui.Hex("#ffffff"))
+					s.txt(f.Name, min(52, min(h*.145, w*1.45/float32(max(15, len([]rune(f.Name))))))).Font("Bold").TextColor(ui.Hex("#ffffff"))
 				} else {
 					s.txt(f.Name, min(25, w*.066)).Font("Bold").TextColor(ui.Hex("#ffffff"))
 				}
@@ -533,13 +540,7 @@ func (s screen) details(w float32) {
 			if unavailable {
 				primary.btn("Refresh", a.refresh)
 			} else {
-				primary.btn(label, func() {
-					if a.page == "Library" && a.series != "" && a.query == "" {
-						a.startSeriesQueue(k, false)
-					} else {
-						a.play(k)
-					}
-				})
+				primary.btn(label, func() { a.playVisible(k) })
 			}
 			icon := "My List"
 			if slices.Contains(a.Saved, k) {
@@ -757,7 +758,7 @@ func (s screen) overlay(t, w, h float32) {
 	})
 }
 func (s screen) exit() {
-	s.queue = nil
+	s.clearQueue()
 	s.stop()
 	if s.full && s.win != nil {
 		s.win.SetFullScreen(false)
@@ -817,6 +818,14 @@ func (s screen) player() {
 	}
 	if !a.opened && c.Shortcut(0, ui.KeySpace) {
 		togglePlay()
+	}
+	if !a.opened && c.Shortcut(0, ui.KeyN) && a.navigateQueue(true, true) {
+		c.Invalidate()
+		return
+	}
+	if !a.opened && c.Shortcut(0, ui.KeyP) && a.navigateQueue(false, true) {
+		c.Invalidate()
+		return
 	}
 	if !a.opened {
 		if c.Shortcut(0, ui.KeyBracketLeft) {

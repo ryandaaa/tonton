@@ -109,8 +109,11 @@ func (s screen) transportMenu() {
 	if _, ok := a.p.(videoViewControls); ok {
 		s.menuRow("Video view", func() { a.popup("Video view", "", a.x, a.y) })
 	}
+	if len(a.queueBack) > 0 {
+		s.menuRow("Previous video", func() { a.opened = false; a.navigateQueue(false, true) })
+	}
 	if len(a.queue) > 0 {
-		s.menuRow("Next video", func() { a.opened = false; a.advanceQueue() })
+		s.menuRow("Next video", func() { a.opened = false; a.navigateQueue(true, true) })
 	}
 	if p := a.transport(); p != nil {
 		if len(p.Chapters()) > 0 {

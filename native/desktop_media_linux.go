@@ -29,11 +29,11 @@ const (
 )
 
 type desktopMediaSnapshot struct {
-	id                               dbus.ObjectPath
-	title, status                    string
-	position, duration               int64 // microseconds
-	rate, volume                     float64
-	next, seek, canRaise, fullscreen bool
+	id                                         dbus.ObjectPath
+	title, status                              string
+	position, duration                         int64 // microseconds
+	rate, volume                               float64
+	next, previous, seek, canRaise, fullscreen bool
 }
 type desktopCommand struct {
 	kind     string
@@ -164,7 +164,8 @@ func (m *desktopMedia) project() *desktopMediaSnapshot {
 		s.status = "Stopped"
 	}
 	s.seek = p.Ready() && s.duration > 0
-	s.next = len(a.queue) > 0 && !a.libraryPathUnavailable(a.queue[0])
+	s.next = a.canNavigateQueue(true)
+	s.previous = a.canNavigateQueue(false)
 	return s
 }
 func (m *desktopMedia) onUI(c *desktopCommand) *desktopMediaSnapshot {
@@ -229,13 +230,12 @@ func (m *desktopMedia) apply(c desktopCommand, s *desktopMediaSnapshot) {
 		}
 		m.stoppedPlayer = p
 	case "next":
-		// Preserve Pause during a desktop-initiated next-video request.
-		if !s.next {
-			return
+		if s.next {
+			a.navigateQueue(true, true)
 		}
-		k := a.queue[0]
-		if a.openVideoChecked(k, k, nil, nil, !p.Playing()) {
-			a.queue = a.queue[1:]
+	case "previous":
+		if s.previous {
+			a.navigateQueue(false, true)
 		}
 	case "seek", "position":
 		if !s.seek {
@@ -279,9 +279,11 @@ func (m *desktopMedia) apply(c desktopCommand, s *desktopMediaSnapshot) {
 
 type desktopPlayerMethods struct{ m *desktopMedia }
 
-func (r desktopPlayerMethods) Next() *dbus.Error     { return r.m.enqueue(desktopCommand{kind: "next"}) }
-func (r desktopPlayerMethods) Previous() *dbus.Error { return nil } // No reverse queue is advertised.
-func (r desktopPlayerMethods) Pause() *dbus.Error    { return r.m.enqueue(desktopCommand{kind: "pause"}) }
+func (r desktopPlayerMethods) Next() *dbus.Error { return r.m.enqueue(desktopCommand{kind: "next"}) }
+func (r desktopPlayerMethods) Previous() *dbus.Error {
+	return r.m.enqueue(desktopCommand{kind: "previous"})
+}
+func (r desktopPlayerMethods) Pause() *dbus.Error { return r.m.enqueue(desktopCommand{kind: "pause"}) }
 func (r desktopPlayerMethods) PlayPause() *dbus.Error {
 	return r.m.enqueue(desktopCommand{kind: "toggle"})
 }
@@ -313,7 +315,7 @@ func desktopPlayerMap(s *desktopMediaSnapshot) map[string]dbus.Variant {
 		metadata = desktopVariants(map[string]any{"mpris:trackid": s.id, "xesam:title": s.title, "mpris:length": s.duration})
 	}
 	active := s.id != desktopNoTrack
-	return desktopVariants(map[string]any{"PlaybackStatus": s.status, "LoopStatus": "None", "Shuffle": false, "Rate": s.rate, "Volume": s.volume, "Position": s.position, "MinimumRate": .25, "MaximumRate": 4.0, "Metadata": metadata, "CanControl": true, "CanGoNext": s.next, "CanGoPrevious": false, "CanPlay": active, "CanPause": active, "CanSeek": s.seek})
+	return desktopVariants(map[string]any{"PlaybackStatus": s.status, "LoopStatus": "None", "Shuffle": false, "Rate": s.rate, "Volume": s.volume, "Position": s.position, "MinimumRate": .25, "MaximumRate": 4.0, "Metadata": metadata, "CanControl": true, "CanGoNext": s.next, "CanGoPrevious": s.previous, "CanPlay": active, "CanPause": active, "CanSeek": s.seek})
 }
 func desktopVariants(values map[string]any) map[string]dbus.Variant {
 	rows := make(map[string]dbus.Variant, len(values))

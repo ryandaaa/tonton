@@ -15,11 +15,11 @@ import (
 	"time"
 )
 
-//go:embed fonts/*.ttf
+//go:embed fonts/Onest-*.ttf
 var fonts embed.FS
 
 func register() {
-	for n, f := range map[string]string{"Onest": "Onest-Regular", "Bold": "Onest-Bold", "Poster": "Anton"} {
+	for n, f := range map[string]string{"Onest": "Onest-Regular", "Bold": "Onest-Bold"} {
 		b, _ := fonts.ReadFile("fonts/" + f + ".ttf")
 		if err := ui.RegisterFont(b, n); err != nil {
 			panic(err)
@@ -72,7 +72,7 @@ type app struct {
 	dir, page, query, notice, chosen, menu, subject, draft, collection, folder, series, now string
 	librarySort, seriesKey                                                                  string
 	items                                                                                   map[string]film
-	paths, queue                                                                            []string
+	paths, queue, queueBack                                                                 []string
 	thumbnails                                                                              thumbnailCache
 	win                                                                                     *mygo.Window
 	p                                                                                       playbackPlayer
@@ -239,7 +239,11 @@ func cmpStamp(x, y film) int {
 	}
 	return 0
 }
-func (a *app) play(k string) { a.openVideo(k, k) }
+func (a *app) play(k string) {
+	if a.openVideo(k, k) {
+		a.clearQueue()
+	}
+}
 func (a *app) openVideo(k, path string) bool {
 	return a.openVideoChecked(k, path, nil, nil, false)
 }

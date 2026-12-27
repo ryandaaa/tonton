@@ -54,7 +54,7 @@ func playbackFailure(k string, err error) (string, bool) {
 }
 
 func (a *app) failed(k string, e error) {
-	a.queue = nil
+	a.clearQueue()
 	a.retry = ""
 	var retry bool
 	a.notice, retry = playbackFailure(k, e)

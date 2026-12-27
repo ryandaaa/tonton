@@ -111,6 +111,8 @@ func (a *app) startOrderedQueue(ids []string, from string) bool {
 		return false
 	}
 	a.queue = rows[1:]
+	a.queueBack = slices.Clone(ids[:len(ids)-len(rows)])
+	a.desktopMediaChanged()
 	return true
 }
 func (a *app) startPlaylist(from string) bool {
@@ -175,20 +177,78 @@ func (a *app) startSeriesQueue(from string, resume bool) bool {
 	return a.startOrderedQueue(rows, from)
 }
 
-func (a *app) advanceQueue() bool {
-	if len(a.queue) == 0 {
+func (a *app) clearQueue() {
+	a.queue, a.queueBack = nil, nil
+	a.desktopMediaChanged()
+}
+func (a *app) queueNeighbor(next bool) string {
+	if next && len(a.queue) > 0 {
+		return a.queue[0]
+	}
+	if !next && len(a.queueBack) > 0 {
+		return a.queueBack[len(a.queueBack)-1]
+	}
+	return ""
+}
+func (a *app) canNavigateQueue(next bool) bool {
+	key := a.queueNeighbor(next)
+	return a.p != nil && key != "" && !a.libraryPathUnavailable(key)
+}
+
+// Update the two halves of the ordered queue only after the candidate was
+// successfully adopted. Manual next/previous preserve pause; actual EOF
+// starts the next episode. A rejected or missing candidate leaves the entire
+// queue and current decoder unchanged.
+func (a *app) navigateQueue(next, preservePause bool) bool {
+	key := a.queueNeighbor(next)
+	if a.p == nil || key == "" {
 		return false
 	}
-	k := a.queue[0]
-	if !a.openVideo(k, k) {
+	current := a.now
+	paused := preservePause && !a.p.Playing() && !a.p.Ended()
+	if !a.openVideoChecked(key, key, nil, nil, paused) {
 		return false
 	}
-	a.queue = a.queue[1:]
+	if next {
+		if current != "" {
+			a.queueBack = append(a.queueBack, current)
+		}
+		a.queue = a.queue[1:]
+	} else {
+		a.queueBack = a.queueBack[:len(a.queueBack)-1]
+		if current != "" {
+			a.queue = append([]string{current}, a.queue...)
+		}
+	}
+	a.desktopMediaChanged()
 	return true
+}
+func (a *app) advanceQueue() bool {
+	return a.navigateQueue(true, false)
+}
+func (a *app) contextualQueue(key string) []string {
+	if a.query == "" && (a.page == "Playlists" || a.page == "Library" && a.series != "") {
+		rows := a.visibleLibraryIDs()
+		// A detail sidebar can link to a sibling outside the open series or
+		// playlist. Do not turn that explicit play into a failed queue lookup.
+		if slices.Contains(rows, key) {
+			return rows
+		}
+	}
+	return nil
 }
 func (a *app) playFromStart(k string) bool {
 	// Keep the recorded resume point if the requested source cannot open.
-	if !a.openVideo(k, k) {
+	var opened bool
+	if rows := a.contextualQueue(k); len(rows) > 0 {
+		opened = a.startOrderedQueue(rows, k)
+	} else {
+		opened = a.openVideo(k, k)
+		if opened {
+			a.clearQueue()
+		}
+	}
+	if !opened {
 		return false
 	}
 	a.Pos[k] = 0
@@ -198,8 +258,8 @@ func (a *app) playFromStart(k string) bool {
 }
 
 func (a *app) playVisible(k string) {
-	if a.page == "Library" && a.series != "" && a.query == "" {
-		a.startSeriesQueue(k, false)
+	if rows := a.contextualQueue(k); len(rows) > 0 {
+		a.startOrderedQueue(rows, k)
 	} else {
 		a.play(k)
 	}
