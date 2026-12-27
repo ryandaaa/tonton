@@ -46,6 +46,10 @@ dialog{width:min(450px,92vw);padding:24px;max-height:85vh}dialog::backdrop{backg
 @media(max-width:1120px){aside{position:absolute;right:6px;inset-block:0;max-width:95vw;box-shadow:-8px 0 48px #0006}}
 @media(max-width:720px){nav{width:50px;padding:10px 4px}nav.open{position:absolute;background:var(--bg);z-index:8;height:100%}body{padding-right:0}.controls .row{gap:5px}#vol{display:none}.controls .ic{width:37px;height:37px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+main,aside,dialog{border-radius:14px}
+aside img,.tile .cover{border-radius:8px}
+.hero{gap:0;overflow:hidden;border-radius:10px}
+.hero .cover{border-radius:0}
 </style>
 <nav></nav><main><header><button class=brand aria-label="tonton home" onclick="go('Home')"><svg viewBox="0 0 183 48" fill="currentColor"><g transform="translate(7 0) skewX(-12)"><g id="ton"><path d="M5 7L16 4V15H24V23H16V33Q16 38 23 35V43Q5 48 5 34V23H1V15H5Z"/><path fill-rule="evenodd" d="M40 14A16 15.5 0 1 1 39.99 14M40 23A5.5 6.5 0 1 0 40.01 23"/><path d="M58 15H69V19C76 10 88 13 88 25V44H77V28C77 21 69 22 69 29V44H58Z"/></g><use href="#ton" x="89"/></g></svg></button><label><i data-lucide=search></i><input type=search id=search placeholder="Search movies, series, and folders" aria-label=Search></label><div id=tools class=row></div></header><div id=content></div></main><aside hidden></aside>
 <dialog></dialog><input type=file id=files multiple accept="video/*" hidden><input type=file id=folder webkitdirectory multiple hidden>
