@@ -101,7 +101,7 @@ jobs:
           TONTON_BACKEND: mpv
           TONTON_MPV_NULL_AUDIO: '1'
           MEDIA_MATRIX: '1'
-        run: go test -mod=readonly -count=1 -v -timeout 8m -run '^TestAdvanced(Styled|Hidden|Repeated|Retired|CaptureActualDisplayedFrame|EncodedSidecar|AutomaticSSA|ChannelMetadata|VideoFit|SourceRotation|HTTPBufferingRecovery|ExplicitStreamRetryIsSessionOnly)|^TestPlaybackMatrix$' .
+        run: go test -mod=readonly -count=1 -v -timeout 8m -run '^TestAdvanced(Styled|Hidden|Repeated|Retired|CaptureActualDisplayedFrame|EncodedSidecar|OrderedSubtitleMutations|AutomaticSSA|ChannelMetadata|VideoFit|SourceRotation|HTTPBufferingRecovery|ExplicitStreamRetryIsSessionOnly)|^TestPlaybackMatrix$' .
       - name: Virtual PulseAudio PCM routing and live tracks
         shell: bash
         run: sh scripts/check-private-pcm.sh

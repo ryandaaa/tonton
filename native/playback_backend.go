@@ -37,6 +37,9 @@ func (p *systemPlayer) Surface(c *ui.Context, w, h float32) ui.Element {
 }
 
 type mediaTrack struct {
+	// Opaque external-file identity used only to reject/remap stale native
+	// track IDs after a reload; never use source paths as UI labels.
+	SourceKey                    [16]byte
 	ID                           int64
 	Kind, Title, Language, Codec string
 	Layout                       string

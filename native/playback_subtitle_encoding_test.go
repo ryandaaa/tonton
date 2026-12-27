@@ -66,11 +66,14 @@ func TestAdvancedEncodedSidecarAndVTT(t *testing.T) {
 	waitAdvanced(t, a, tt, "accented CP1252 decoded and visibly rendered", func() bool {
 		return strings.TrimSpace(p.state().testSubtitleText) == "Café naïve" && cyanSubtitle(tt) > 30
 	})
-	var oldID int64
+	originalSelected := false
 	for _, tr := range p.Tracks() {
-		if tr.Kind == "sub" && tr.Selected {
-			oldID = tr.ID
+		if tr.Kind == "sub" && tr.Selected && tr.External && tr.Codec == "subrip" {
+			originalSelected = true
 		}
+	}
+	if !originalSelected {
+		t.Fatal("original SRT sidecar not selected")
 	}
 	vtt := filepath.Join(d, "utf8.vtt")
 	if e := os.WriteFile(vtt, []byte("WEBVTT\n\n00:00:01.000 --> 00:00:05.000\nPagi, 世界!\n"), 0600); e != nil {
@@ -92,13 +95,16 @@ func TestAdvancedEncodedSidecarAndVTT(t *testing.T) {
 	waitAdvanced(t, a, tt, "UTF8 VTT decoder and glyph rendered", func() bool {
 		return selectedAdvanced(p, "sub", 0, true) && strings.TrimSpace(p.state().testSubtitleText) == "Pagi, 世界!" && cyanSubtitle(tt) > 20
 	})
-	if oldID == 0 {
-		t.Fatal("original sidecar ID missing")
-	}
+	// Reload may reuse numeric IDs: verify the actual selected codec and
+	// external filename/title, not the stale number the SRT previously had.
+	vttSelected := false
 	for _, tr := range p.Tracks() {
-		if tr.Kind == "sub" && tr.Selected && tr.ID == oldID {
-			t.Fatal("old sidecar remained selected")
+		if tr.Kind == "sub" && tr.Selected && tr.External && tr.Codec == "webvtt" && tr.Title == "utf8.vtt" {
+			vttSelected = true
 		}
+	}
+	if !vttSelected {
+		t.Fatal("new VTT sidecar not selected")
 	}
 	a.p.Seek(6500 * time.Millisecond)
 	waitAdvanced(t, a, tt, "expired VTT invisible", func() bool {
@@ -147,5 +153,82 @@ func TestAdvancedChannelMetadata(t *testing.T) {
 		if tr.Kind == "audio" {
 			t.Logf("actual track: %s, %d channels", trackName(tr), tr.Channels)
 		}
+	}
+}
+
+func TestAdvancedOrderedSubtitleMutations(t *testing.T) {
+	advancedTest(t)
+	t.Setenv("TONTON_MPV_TEST_SUB_TEXT", "1")
+	d := t.TempDir()
+	video := blackSubtitleVideo(t, d, "track-order")
+	srt := filepath.Join(d, "latin.srt")
+	vtt := filepath.Join(d, "unicode.vtt")
+	latin := append([]byte("1\n00:00:01,000 --> 00:00:05,000\nCaf"), 0xe9)
+	latin = append(latin, '\n')
+	if e := os.WriteFile(srt, latin, 0600); e != nil {
+		t.Fatal(e)
+	}
+	if e := os.WriteFile(vtt, []byte("WEBVTT\n\n00:00:01.000 --> 00:00:05.000\nPagi, 世界!\n"), 0600); e != nil {
+		t.Fatal(e)
+	}
+	a, tt, _ := matrixOpen(t, d, video)
+	p := a.p.(*mpvPlayer)
+	a.p.Pause()
+	style := normalizedSubtitleAppearance(subtitleAppearance{Size: 44, Position: 55, Color: "#80E8FF", Background: "#00000000", Encoding: "CP1252"})
+	attach := func(encoding, path string) {
+		t.Helper()
+		style.Encoding = encoding
+		a.updateSubtitleAppearance(style)
+		// No wait between an encoding change, the old-track reload and the
+		// new external attachment. Those operations must keep user order.
+		if e := a.loadSubtitle(path); e != nil {
+			t.Fatal(e)
+		}
+		a.p.Seek(2500 * time.Millisecond)
+	}
+	verify := func(codec, text string) {
+		t.Helper()
+		waitAdvanced(t, a, tt, "latest actual external subtitle", func() bool {
+			selected := false
+			for _, tr := range p.Tracks() {
+				if tr.Kind == "sub" && tr.Selected && tr.External && tr.Codec == codec {
+					selected = true
+				}
+			}
+			return selected && strings.TrimSpace(p.state().testSubtitleText) == text && cyanSubtitle(tt) > 20
+		})
+	}
+	attach("CP1252", srt)
+	verify("subrip", "Café")
+	for range 3 {
+		attach("UTF-8", vtt)
+		verify("webvtt", "Pagi, 世界!")
+		attach("CP1252", srt)
+		verify("subrip", "Café")
+	}
+	// Multiple UI submissions before native state catches up must end at
+	// the latest desired external source/encoding, not a stale reload.
+	attach("UTF-8", vtt)
+	attach("CP1252", srt)
+	verify("subrip", "Café")
+}
+
+func TestTrackSelectionIdentityRejectsStaleAndAmbiguousIDs(t *testing.T) {
+	key := [16]byte{1}
+	want := mediaTrack{ID: 1, Kind: "sub", Title: "Example", Codec: "webvtt", External: true, SourceKey: key}
+	wrong := want
+	wrong.SourceKey = [16]byte{2}
+	remapped := want
+	remapped.ID = 2
+	if got, ok := resolveTrackSelection(want, []mediaTrack{wrong, remapped}); !ok || got.ID != 2 {
+		t.Fatal("wrong ID remap", got, ok)
+	}
+	duplicate := remapped
+	duplicate.ID = 3
+	if _, ok := resolveTrackSelection(want, []mediaTrack{wrong, remapped, duplicate}); ok {
+		t.Fatal("ambiguous source selected")
+	}
+	if _, ok := resolveTrackSelection(want, []mediaTrack{wrong}); ok {
+		t.Fatal("stale ID selected another source")
 	}
 }

@@ -21,6 +21,10 @@ func (a *app) startWindowSmoke() {
 		a.startWindowLongSoak()
 		return
 	}
+	if mode := os.Getenv("TONTON_NATIVE_HIGHRES_BENCH"); mode != "" {
+		a.startWindowHighResBenchmark(mode)
+		return
+	}
 	if os.Getenv("TONTON_NATIVE_BENCHMARK") == "1" {
 		a.startWindowBenchmark()
 		return

@@ -3,6 +3,7 @@
 package main
 
 import (
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"image"
@@ -240,6 +241,7 @@ type mpvSnapshot struct {
 	width, height                                                 int
 	ready, ended, cachePaused                                     bool
 	cachePercent                                                  int
+	pendingTrackMutations                                         int
 	err, notice                                                   string
 	tracks                                                        []mediaTrack
 	chapters                                                      []playbackChapter
@@ -253,13 +255,39 @@ type mpvSnapshot struct {
 type mpvAction struct {
 	coalesce, description string
 	args                  []string
+	track                 *mediaTrack
 }
+
+// libmpv's asynchronous add/reload operations can resolve in a different
+// order from their submission, including reselecting an older subtitle after
+// a newer external subtitle was already attached. Track mutations therefore
+// share one bounded, reply-ordered lane; ordinary transport stays responsive.
+func serialTrackAction(action mpvAction) bool {
+	if len(action.args) == 0 {
+		return false
+	}
+	switch action.args[0] {
+	case "audio-add", "audio-remove", "audio-reload", "sub-add", "sub-remove", "sub-reload":
+		return true
+	case "set":
+		if len(action.args) < 2 {
+			return false
+		}
+		switch action.args[1] {
+		case "aid", "sid", "sub-codepage":
+			return true
+		}
+	}
+	return false
+}
+
 type mpvPlayer struct {
 	api                                                            *mpvAPI
 	handle, renderer                                               uintptr
 	stop, done, renderDone, commandWake, renderSignal, eventSignal chan struct{}
 	closeOnce                                                      sync.Once
 	closing, wantedPause, frameReady                               atomic.Bool
+	wantedSubtitleEncoding                                         atomic.Pointer[string]
 	target                                                         atomic.Uint64
 	renderedTarget                                                 atomic.Uint64
 	quality                                                        atomic.Int32
@@ -395,7 +423,7 @@ func (p *mpvPlayer) queueAction(action mpvAction) bool {
 	if p.closing.Load() {
 		return false
 	}
-	if action.coalesce != "" {
+	if action.coalesce != "" && !serialTrackAction(action) {
 		// Replace older pending transport requests; append to preserve order
 		// relative to independent track changes.
 		for i := len(p.actions) - 1; i >= 0; i-- {
@@ -521,7 +549,75 @@ func (p *mpvPlayer) controlLoop(path string, wakeID uintptr, remote bool) {
 		openingLimit = 30 * time.Second
 	}
 	publish := func() { copyState := state; p.snapshot.Store(&copyState) }
+	var trackBusy uint64
+	var pendingTracks []mpvAction
 	send := func(action mpvAction) {
+		serial := serialTrackAction(action)
+		if serial && trackBusy != 0 {
+			if len(pendingTracks) >= 64 {
+				state.notice = "Track selection busy; reopen the menu and retry."
+				if action.description == "Subtitle encoding" || action.description == "Reload subtitles" {
+					p.wantedSubtitleEncoding.Store(nil)
+				}
+			} else {
+				pendingTracks = append(pendingTracks, action)
+			}
+			return
+		}
+		if action.description == "Reload subtitles" {
+			// Resolve the currently selected external track after all earlier
+			// lane actions have actually replied; reloading can renumber IDs.
+			id := int64(0)
+			for _, tr := range readMPVTracks(a, h) {
+				if tr.Kind == "sub" && tr.External && tr.Selected {
+					id = tr.ID
+					break
+				}
+			}
+			if id == 0 {
+				return
+			}
+			action.args = []string{"sub-reload", strconv.FormatInt(id, 10)}
+		}
+		if action.description == "Add audio" {
+			// Capture the actual embedded track immediately before the
+			// attachment, after earlier selections in the same lane.
+			for _, tr := range readMPVTracks(a, h) {
+				if tr.Kind == "audio" && tr.Selected && !tr.External {
+					p.originalAudio.Store(tr.ID)
+					break
+				}
+			}
+		}
+		if action.description == "Restore original audio" {
+			wanted, first, found := p.originalAudio.Load(), int64(0), false
+			for _, tr := range readMPVTracks(a, h) {
+				if tr.Kind == "audio" && !tr.External {
+					if first == 0 {
+						first = tr.ID
+					}
+					if tr.ID == wanted {
+						found = true
+					}
+				}
+			}
+			if !found {
+				wanted = first
+			}
+			value := "no"
+			if wanted > 0 {
+				value = strconv.FormatInt(wanted, 10)
+			}
+			action.args = []string{"set", "aid", value}
+		}
+		if action.track != nil {
+			current, ok := resolveTrackSelection(*action.track, readMPVTracks(a, h))
+			if !ok {
+				state.notice = "Track selection failed: track changed; reopen the menu."
+				return
+			}
+			action.args = []string{"set", action.args[1], strconv.FormatInt(current.ID, 10)}
+		}
 		if action.coalesce == "audio-device" {
 			state.audioOutput = readMPVAudioOutputs(a, h)
 			if len(action.args) != 3 || !audioOutputListed(state.audioOutput.devices, action.args[2]) {
@@ -535,6 +631,9 @@ func (p *mpvPlayer) controlLoop(path string, wakeID uintptr, remote bool) {
 		}
 		seq++
 		if e := a.enqueue(h, seq, action.args); e != nil {
+			if action.description == "Subtitle encoding" || action.description == "Reload subtitles" {
+				p.wantedSubtitleEncoding.Store(nil)
+			}
 			if action.description == "Open video" {
 				state.err = e.Error()
 			} else {
@@ -543,6 +642,9 @@ func (p *mpvPlayer) controlLoop(path string, wakeID uintptr, remote bool) {
 			return
 		}
 		outstanding[seq] = action.description
+		if serial {
+			trackBusy = seq
+		}
 	}
 	// Keep auto-copy decode on both renderers until real GPU/Wayland
 	// device interop is certified. The offscreen EGL context does not
@@ -596,6 +698,9 @@ func (p *mpvPlayer) controlLoop(path string, wakeID uintptr, remote bool) {
 				desc := outstanding[ev.reply]
 				delete(outstanding, ev.reply)
 				if ev.errorCode < 0 {
+					if desc == "Subtitle encoding" || desc == "Reload subtitles" {
+						p.wantedSubtitleEncoding.Store(nil)
+					}
 					if desc == "Open video" {
 						state.err = a.err(ev.errorCode).Error()
 					} else if desc != "" {
@@ -618,6 +723,15 @@ func (p *mpvPlayer) controlLoop(path string, wakeID uintptr, remote bool) {
 				}
 				if desc == "Audio output" {
 					nextAudioOutputs = time.Time{}
+				}
+				if ev.reply == trackBusy {
+					trackBusy = 0
+					for trackBusy == 0 && len(pendingTracks) > 0 {
+						next := pendingTracks[0]
+						pendingTracks[0] = mpvAction{}
+						pendingTracks = pendingTracks[1:]
+						send(next)
+					}
 				}
 			case mpvEndFile:
 				if ev.data != nil {
@@ -645,6 +759,10 @@ func (p *mpvPlayer) controlLoop(path string, wakeID uintptr, remote bool) {
 				p.requestRedraw()
 				nextTracks = time.Time{}
 			}
+		}
+		state.pendingTrackMutations = len(pendingTracks)
+		if trackBusy != 0 {
+			state.pendingTrackMutations++
 		}
 		if e := p.renderFailure.Load(); e != nil && state.err == "" {
 			state.err = *e
@@ -730,6 +848,12 @@ func readMPVTracks(a *mpvAPI, h uintptr) []mediaTrack {
 			continue
 		}
 		track := mediaTrack{ID: id, Kind: kind, Title: mpvLabel(a.str(h, prefix+"title")), Language: mpvLabel(a.str(h, prefix+"lang")), Codec: mpvLabel(a.str(h, prefix+"codec")), Selected: a.flag(h, prefix+"selected"), External: a.flag(h, prefix+"external"), Forced: a.flag(h, prefix+"forced")}
+		if track.External {
+			if name := a.str(h, prefix+"external-filename"); name != "" {
+				hash := sha256.Sum256([]byte(name))
+				copy(track.SourceKey[:], hash[:16])
+			}
+		}
 		if kind == "audio" {
 			track.Channels = int(a.integer(h, prefix+"demux-channel-count"))
 			if track.Channels == 0 {
@@ -757,6 +881,32 @@ func (p *mpvPlayer) Diagnostics() playbackDiagnostics {
 	return playbackDiagnostics{SurfaceWidth: int(out >> 32), SurfaceHeight: int(out & 0xffffffff), Engine: "libmpv", Renderer: p.rendererDescription, Hardware: hw, DecodedDrops: state.decoderDrops, OutputDrops: state.outputDrops, Rendered: p.frameCount.Load(), UIReplaced: p.uiReplaced.Load(), HiddenSkipped: p.hiddenSkipped.Load(), UIConsumed: p.uiConsumed.Load()}
 }
 func (p *mpvPlayer) LastNotice() string { return p.state().notice }
+func resolveTrackSelection(want mediaTrack, available []mediaTrack) (mediaTrack, bool) {
+	match := func(tr mediaTrack) bool {
+		return tr.Kind == want.Kind && tr.Title == want.Title && tr.Language == want.Language && tr.Codec == want.Codec && tr.External == want.External && tr.SourceKey == want.SourceKey
+	}
+	// ID and identity must still agree. A uniquely identifiable external
+	// source can be remapped when native reload changed its numeric ID.
+	for _, tr := range available {
+		if tr.ID == want.ID && match(tr) {
+			return tr, true
+		}
+	}
+	if want.External && want.SourceKey != ([16]byte{}) {
+		var candidate mediaTrack
+		count := 0
+		for _, tr := range available {
+			if match(tr) {
+				candidate = tr
+				count++
+			}
+		}
+		if count == 1 {
+			return candidate, true
+		}
+	}
+	return mediaTrack{}, false
+}
 func (p *mpvPlayer) SelectTrack(kind string, id int64) bool {
 	prop := ""
 	switch kind {
@@ -772,7 +922,8 @@ func (p *mpvPlayer) SelectTrack(kind string, id int64) bool {
 	}
 	for _, track := range p.Tracks() {
 		if track.Kind == kind && track.ID == id {
-			return p.set(prop, strconv.FormatInt(id, 10), "Select "+kind)
+			want := track
+			return p.queueAction(mpvAction{coalesce: prop, description: "Select " + kind, args: []string{"set", prop, strconv.FormatInt(id, 10)}, track: &want})
 		}
 	}
 	return false
@@ -789,11 +940,6 @@ func (p *mpvPlayer) AddExternalAudio(path string) bool {
 	abs, ok := mediaFile(path)
 	if !ok || !allowedExternalAudio(abs) {
 		return false
-	}
-	for _, tr := range p.Tracks() {
-		if tr.Kind == "audio" && tr.Selected && !tr.External {
-			p.originalAudio.Store(tr.ID)
-		}
 	}
 	return p.queueAction(mpvAction{description: "Add audio", args: []string{"audio-add", abs, "select"}})
 }
@@ -821,24 +967,10 @@ func allowedExternalAudio(path string) bool {
 	return false
 }
 func (p *mpvPlayer) OriginalAudio() bool {
-	id := p.originalAudio.Load()
-	first := int64(0)
-	found := false
-	for _, tr := range p.Tracks() {
-		if tr.Kind == "audio" && !tr.External {
-			if first == 0 {
-				first = tr.ID
-			}
-			if tr.ID == id {
-				found = true
-			}
-		}
-	}
-	if !found {
-		id = first
-	}
-	return p.SelectTrack("audio", id)
+	// Resolve after any submitted attachment and embedded selection.
+	return p.queueAction(mpvAction{description: "Restore original audio", args: []string{"set", "aid", "no"}})
 }
+
 func (p *mpvPlayer) AudioDelay(v float64) bool {
 	return !math.IsNaN(v) && !math.IsInf(v, 0) && p.set("audio-delay", decimal(max(-30, min(30, v))), "Audio delay")
 }
@@ -851,17 +983,28 @@ func (p *mpvPlayer) SubtitleAppearance(v subtitleAppearance) bool {
 	if v.OverrideASS {
 		override = "force"
 	}
-	settings := [][2]string{{"sub-ass-override", override}, {"sub-font-size", strconv.Itoa(max(18, min(80, v.Size)))}, {"sub-pos", strconv.Itoa(max(0, min(100, v.Position)))}, {"sub-color", v.Color}, {"sub-back-color", v.Background}, {"sub-codepage", v.Encoding}}
+	settings := [][2]string{{"sub-ass-override", override}, {"sub-font-size", strconv.Itoa(max(18, min(80, v.Size)))}, {"sub-pos", strconv.Itoa(max(0, min(100, v.Position)))}, {"sub-color", v.Color}, {"sub-back-color", v.Background}}
 	for _, pair := range settings {
 		if pair[1] != "" && !p.set(pair[0], pair[1], "Subtitle appearance") {
 			return false
 		}
 	}
-	if v.Encoding != "" && v.Encoding != p.state().subtitleEncoding {
-		for _, tr := range p.Tracks() {
-			if tr.Kind == "sub" && tr.Selected && tr.External {
-				p.queueAction(mpvAction{coalesce: "subtitle-reload", description: "Reload subtitles", args: []string{"sub-reload", strconv.FormatInt(tr.ID, 10)}})
-				break
+	if v.Encoding != "" {
+		wanted := p.wantedSubtitleEncoding.Load()
+		if wanted == nil || !strings.EqualFold(v.Encoding, *wanted) {
+			// Compare the last submitted setting, not a lagging native
+			// snapshot. A fast A→B→A must still submit the final A.
+			encoding := v.Encoding
+			p.wantedSubtitleEncoding.Store(&encoding)
+			if !p.set("sub-codepage", v.Encoding, "Subtitle encoding") {
+				p.wantedSubtitleEncoding.CompareAndSwap(&encoding, nil)
+				return false
+			}
+			// The serial control lane resolves the actual selected external
+			// subtitle after the encoding write, not from a stale UI snapshot.
+			if !p.queueAction(mpvAction{description: "Reload subtitles", args: []string{"sub-reload"}}) {
+				p.wantedSubtitleEncoding.CompareAndSwap(&encoding, nil)
+				return false
 			}
 		}
 	}

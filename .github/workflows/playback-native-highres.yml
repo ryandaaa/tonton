@@ -1,0 +1,46 @@
+name: Tonton development native 4K comparison
+on:
+  push:
+    branches: ['dev/playback-016']
+    paths:
+      - '.github/workflows/playback-native-highres.yml'
+      - 'native/window_highres_bench_dev.go'
+      - 'native/packaging/benchmark-highres.sh'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: tonton-native-highres
+  cancel-in-progress: true
+jobs:
+  benchmark:
+    name: Native virtual 4K display Auto vs Full
+    runs-on: ubuntu-24.04
+    container:
+      image: debian:13-slim
+      options: --shm-size=512m
+    timeout-minutes: 18
+    defaults:
+      run:
+        working-directory: native
+    steps:
+      - name: Runtime packages
+        working-directory: /
+        run: |
+          apt-get -o Acquire::Retries=2 update
+          apt-get install -y --no-install-recommends ca-certificates git ffmpeg libmpv2 libgtk-3-0t64 libepoxy0 libharfbuzz0b libx11-6 libxkbcommon0 libfontconfig1 libgl1 libegl1 libgl1-mesa-dri libasound2t64 libpulse0 libgstreamer1.0-0 gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav weston dbus-x11
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: native/go.mod
+          cache-dependency-path: native/go.sum
+          check-latest: false
+      - name: Actual virtual fullscreen 4K comparison
+        env:
+          TONTON_DEV_VERSION: 0.1.6~dev-highres
+          TONTON_NATIVE_SMOKE_BUILD: '1'
+        run: |
+          sh packaging/debian.sh
+          sh packaging/benchmark-highres.sh "dist/tonton_${TONTON_DEV_VERSION}_amd64.deb"

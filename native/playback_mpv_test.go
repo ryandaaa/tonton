@@ -101,6 +101,15 @@ func TestAdvancedLiveTrackSwitch(t *testing.T) {
 	}
 	a.originalAudio()
 	waitAdvanced(t, a, tt, "original audio restored", func() bool { return selectedAdvanced(p, "audio", prev, false) })
+	// User may choose a different embedded language, attach an external
+	// track and press Original before the asynchronous attachment finishes.
+	wanted := audioIDs[0]
+	if !p.SelectTrack("audio", wanted) || !p.AddExternalAudio(wav) || !p.OriginalAudio() {
+		t.Fatal("rapid audio requests rejected")
+	}
+	waitAdvanced(t, a, tt, "ordered audio restore after rapid attachment", func() bool {
+		return selectedAdvanced(p, "audio", wanted, false) && p.(*mpvPlayer).state().pendingTrackMutations == 0
+	})
 	if !p.AudioDelay(.25) {
 		t.Fatal("audio sync not queued")
 	}
