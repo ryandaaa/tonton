@@ -141,15 +141,15 @@ func (a *app) view(c *ui.Context) {
 	wide := s.motionValue(root, "sidebar", a.Wide, 180)
 	panel := s.motionValue(root, "details", a.show, 200)
 	menu := s.motionValue(root, "menu", a.opened, 140)
-	sw := 76 + wide*132
-	pw := min(390, w*.30)
+	sw := a.sidebarLayoutWidth(w, wide)
 	dock := w > 1110
+	pw := a.detailsLayoutWidth(w, sw, dock)
 	s.w = w - sw - 6 - 56
 	if dock {
-		s.w -= (pw + 6) * panel
+		s.w -= pw * panel
 	}
 	root.Children(func() {
-		ui.Column(c).Width(sw).Padding(16, 14, 12, 14).Gap(5).Clip().Children(func() {
+		ui.Column(c.Key("navigation sidebar")).Width(sw).Shrink(0).Padding(16, 14, 12, 14).Gap(5).Clip().Children(func() {
 			// Keep the hamburger beside the wordmark inside the same rail.
 			// A constant internal header width avoids resizing the icon while
 			// the rail animates; the parent clips the wordmark when collapsed.
@@ -220,16 +220,19 @@ func (a *app) view(c *ui.Context) {
 			ui.Scroll(c.Key(a.page+a.folder+a.series)).Grow(1).Basis(0).Gap(16).Padding(0, 0, 30, 0).Children(s.content)
 		})
 		if panel > 0 {
-			if !dock {
-				pw = 340
-			}
-			host := ui.Row(c).Width((pw + 6) * panel).Clip().AlignItems(ui.Stretch)
+			host := ui.Row(c.Key("detail host")).Width(pw * panel).Shrink(0).Clip().AlignItems(ui.Stretch).Background(s.bg)
 			if !dock {
 				host.Absolute().Right(6).Top(0).Height(h - 6)
 			}
 			host.Children(func() {
-				ui.Column(c).Margin(0, 0, 0, 6).Width(pw).Shrink(0).Background(s.paper).Radius(14).Padding(20).Gap(16).Opacity(panel).Children(func() { s.details(pw - 40) })
+				ui.Column(c).Width(pw).Shrink(0).Background(s.paper).Radius(14).Padding(20).Gap(16).Opacity(panel).Children(func() { s.details(pw - 40) })
 			})
+		}
+		// The splitter hit areas overlap the seam without reserving pixels
+		// or introducing a permanent decorative border.
+		s.resizeSidebar(w, sw)
+		if a.show && panel >= .99 {
+			s.resizeDetails(w, sw, pw, dock)
 		}
 	})
 	if menu > 0 {

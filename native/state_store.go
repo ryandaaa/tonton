@@ -146,6 +146,10 @@ func normalizeState(s state) (state, error) {
 	if !stateFinite(float64(s.Zoom)) || s.Zoom != 0 && (s.Zoom < .75 || s.Zoom > 2) {
 		return state{}, errors.New("invalid zoom")
 	}
+	// Optional panel preferences; older profiles omit them. Keep valid
+	// library data even when a display preference is out of range.
+	s.SidebarWidth = panelPreference(s.SidebarWidth, sidebarMin, sidebarMax)
+	s.DetailsWidth = panelPreference(s.DetailsWidth, detailsMin, detailsMax)
 	if !stateFinite(s.Volume) || s.Volume < 0 || s.Volume > 1 {
 		return state{}, errors.New("invalid volume")
 	}

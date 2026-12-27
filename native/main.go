@@ -40,6 +40,7 @@ type state struct {
 	When                               map[string]int64
 	Watched                            map[string]bool `json:"Watched,omitempty"`
 	Light, Wide                        bool
+	SidebarWidth, DetailsWidth         float32
 	ThemeMode                          string
 	PlaybackBackend                    string
 	HardwareDecode                     string
@@ -82,6 +83,7 @@ type app struct {
 	last, motion                                                                            time.Time
 	lastAudibleVolume                                                                       float64
 	show, opened, scan, rescan, full, loaded                                                bool
+	sidebarDrag, detailsDrag                                                                bool
 	x, y, mx, my                                                                            float32
 	offset, limit, lead                                                                     int
 }
@@ -116,7 +118,7 @@ func main() {
 
 	mygo.App.WhenReady(func() {
 		a.thumbnails.worker = newThumbnailWorker(a, nil, nil)
-		a.win = mygo.NewWindow(mygo.WindowOptions{Title: "tonton", Width: 1340, Height: 860, MinWidth: 780, MinHeight: 560, Content: ui.View(a.view)})
+		a.win = mygo.NewWindow(mygo.WindowOptions{Title: "tonton", Width: 1340, Height: 860, MinWidth: 780, MinHeight: 560, BackgroundColor: "#202735", Content: ui.View(a.view)})
 		a.win.OnLeaveFullScreen(func() { a.full = false; a.desktopMediaChanged() })
 		a.win.OnMinimize(func() { a.setSurfaceHidden(true) })
 		a.win.OnHide(func() { a.setSurfaceHidden(true) })
@@ -179,7 +181,9 @@ func (a *app) theme() {
 	}
 	a.win.SetWindowButtonsTheme(t)
 	a.win.SetBackgroundColor(b)
-	if e := mygo.Theme.SetGTKCSS(fmt.Sprintf("headerbar.titlebar, window > .titlebar, headerbar.titlebar:backdrop, window > .titlebar:backdrop {background-image:none;background-color:%s;color:%s;border:none;border-bottom-width:0;box-shadow:none;outline:none;} .titlebar label, .titlebar button {color:%s;text-shadow:none;}", b, f, f)); e != nil {
+	// The native GTK surface, not just the title bar, needs an opaque
+	// background during partial repaint, resize and compositor damage.
+	if e := mygo.Theme.SetGTKCSS(fmt.Sprintf("window.background {background-image:none;background-color:%s;} headerbar.titlebar, window > .titlebar, headerbar.titlebar:backdrop, window > .titlebar:backdrop {background-image:none;background-color:%s;color:%s;border:none;border-bottom-width:0;box-shadow:none;outline:none;} .titlebar label, .titlebar button {color:%s;text-shadow:none;}", b, b, f, f)); e != nil {
 		fmt.Fprintln(os.Stderr, e)
 	}
 }
