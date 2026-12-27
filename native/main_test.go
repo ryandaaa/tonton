@@ -95,10 +95,14 @@ func TestRender(t *testing.T) {
 	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Advance(time.Second)
-	if e := tt.Click("Movies"); e != nil {
+	if e := tt.Click("Library"); e != nil {
 		t.Fatal(e)
 	}
 	tt.Advance(time.Second)
+	shot("library")
+	if _, ok := tt.Find("Movies"); !ok {
+		t.Fatal("missing library filters")
+	}
 	if e := tt.Click("Runtime"); e != nil {
 		t.Fatal(e)
 	}
@@ -117,6 +121,20 @@ func TestRender(t *testing.T) {
 	tt.Click("Home")
 	tt.Advance(time.Second)
 	shot("light")
+	a.Light = false
+	a.paths = nil
+	a.Recent = nil
+	a.Saved = nil
+	for _, n := range []string{"Home", "Library", "History", "My List", "Playlists", "Folders", "Settings"} {
+		a.nav(n)
+		tt = ui.NewTester(a.view, 1280, 800)
+		shot("empty-" + n)
+		if n == "Home" {
+			a.query = "nonexistent"
+			tt = ui.NewTester(a.view, 1280, 800)
+			shot("empty-Search")
+		}
+	}
 
 }
 func TestMedia(t *testing.T) {
@@ -181,4 +199,66 @@ func TestMedia(t *testing.T) {
 		}
 	}
 	t.Fatal("no playback")
+}
+func TestGroups(t *testing.T) {
+	a := newApp("")
+	a.nav("Library")
+	for _, v := range []string{"One.S01E10.mp4", "One.S01E2.mp4", "Two.S02E05.mkv", "demo.webm"} {
+		a.paths = append(a.paths, v)
+		a.items[v] = identify(v)
+	}
+	if len(a.group(a.paths)) != 3 || epIndex("S01E2") >= epIndex("S01E10") || kind(a.items["demo.webm"]) != "Other" {
+		t.Fatal("classification")
+	}
+	tt := ui.NewTester(a.view, 1200, 800)
+	if e := tt.Click("Details One"); e != nil || a.series != "One" {
+		t.Fatal("episode navigation", e)
+	}
+}
+func TestFormats(t *testing.T) {
+	if os.Getenv("MEDIA") == "" {
+		t.Skip()
+	}
+	for _, v := range []struct{ file, codec string }{{"capture.webm", "libvpx-vp9"}, {"portrait.mkv", "libx264"}, {"archive.mkv", "ffv1"}} {
+		t.Run(v.codec, func(t *testing.T) {
+			d := t.TempDir()
+			k := filepath.Join(d, v.file)
+			if b, e := exec.Command("ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=size=180x320:rate=12", "-t", "8", "-c:v", v.codec, k).CombinedOutput(); e != nil {
+				t.Fatal(string(b))
+			}
+			a := newApp(d)
+			a.items[k] = identify(k)
+			check := func(path string) bool {
+				a.openVideo(k, path)
+				defer a.stop()
+				if a.p == nil {
+					return false
+				}
+				tt := ui.NewTester(a.view, 800, 560)
+				for i := 0; i < 70; i++ {
+					tt.Advance(time.Millisecond * 5)
+					if a.p == nil || a.p.Err() != nil {
+						return false
+					}
+					if a.p.Ready() && a.p.Position() > 50*time.Millisecond {
+						return true
+					}
+					time.Sleep(time.Millisecond * 30)
+				}
+				return false
+			}
+			ok := check(k)
+			t.Log("direct playback", ok)
+			if !ok || v.codec == "ffv1" {
+				out := filepath.Join(d, "copy.webm")
+				if e := compatible(t.Context(), k, out); e != nil {
+					t.Fatal(e)
+				}
+				if !check(out) {
+					t.Fatal("copy failed")
+				}
+				t.Log("copy played")
+			}
+		})
+	}
 }

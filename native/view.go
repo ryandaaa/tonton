@@ -22,30 +22,30 @@ var icons = map[string]*ui.SVG{}
 
 func init() {
 	for n, d := range map[string]string{
-		"Menu": "M3 5h18M3 12h18M3 19h18", "Home": "M3 10l9-8 9 8v11h-6v-7H9v7H3Z", "Movies": "M3 3H21V21H3ZM8 3v18M16 3v18M3 9h5M16 9h5M3 15h5M16 15h5", "TV Shows": "M3 6h18v14H3ZM8 2l4 4 4-4", "My List": "M6 3h12v18l-6-5-6 5Z", "History": "M3 11a9 9 0 1 1 2 7M3 5v6h6M12 7v6l4 2", "Folders": "M2 6h7l3 3h10v11H2Z", "Playlists": "M3 6h18M3 11h12M3 16h7M16 14v7l6-3.5Z", "Settings": "M2 7h5m5 0h10M7 5h5v4H7ZM2 17h10m5 0h5M12 15h5v4h-5Z", "Add": "M4 12h16M12 4v16", "Close": "M5 5l14 14M5 19L19 5", "Search": "M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6", "Theme": "M20 15A9 9 0 0 1 9 4A9 9 0 1 0 20 15Z", "Play": "M6 3l14 9-14 9Z", "Pause": "M8 4v16M16 4v16", "Back": "M16 4l-8 8 8 8", "Next": "M8 4l8 8-8 8", "Expand": "M3 9V3h6M15 3h6v6M3 15v6h6M15 21h6v-6", "More": "M4 12h1M11 12h1M18 12h1"} {
+		"Saved": "M6 3h12v18l-6-5-6 5ZM9 10l2 2 4-5", "Library": "M4 4v16M9 4v16M14 5l5 14", "Menu": "M3 5h18M3 12h18M3 19h18", "Home": "M3 10l9-8 9 8v11h-6v-7H9v7H3Z", "Movies": "M3 3H21V21H3ZM8 3v18M16 3v18M3 9h5M16 9h5M3 15h5M16 15h5", "TV Shows": "M3 6h18v14H3ZM8 2l4 4 4-4", "My List": "M6 3h12v18l-6-5-6 5Z", "History": "M3 11a9 9 0 1 1 2 7M3 5v6h6M12 7v6l4 2", "Folders": "M2 6h7l3 3h10v11H2Z", "Playlists": "M3 6h18M3 11h12M3 16h7M16 14v7l6-3.5Z", "Settings": "M2 7h5m5 0h10M7 5h5v4H7ZM2 17h10m5 0h5M12 15h5v4h-5Z", "Add": "M4 12h16M12 4v16", "Close": "M5 5l14 14M5 19L19 5", "Search": "M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6", "Theme": "M20 15A9 9 0 0 1 9 4A9 9 0 1 0 20 15Z", "Play": "M6 3l14 9-14 9Z", "Pause": "M8 4v16M16 4v16", "Back": "M16 4l-8 8 8 8", "Next": "M8 4l8 8-8 8", "Expand": "M3 9V3h6M15 3h6v6M3 15v6h6M15 21h6v-6", "More": "M4 12h1M11 12h1M18 12h1"} {
 		icons[n] = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="` + d + `"/></svg>`))
 	}
 }
 func (s screen) txt(v string, n float32) ui.Element {
 	font := "Onest"
-	if n >= 15 {
+	if n >= 17 {
 		font = "Bold"
 	}
 	return ui.Text(s.c, v).Font(font).FontSize(n).TextColor(s.ink).SingleLine().Ellipsis("…")
 }
 func (s screen) icon(n string, fn func()) {
-	b := ui.Row(s.c.Key(n)).Size(40, 40).Radius(10).Center().Label(n).Tooltip(n).Cursor(ui.CursorPointer).Focusable().OnClick(fn)
+	b := ui.Row(s.c.Key(n)).Size(40, 40).Radius(7).Center().Label(n).Tooltip(n).Cursor(ui.CursorPointer).Focusable().OnClick(fn)
 	if b.Hovered() {
 		b.Background(s.soft)
 	}
 	b.Children(func() { ui.Icon(s.c, icons[n]).Size(19, 19).TextColor(s.ink) })
 }
 func (s screen) btn(label string, fn func()) {
-	b := ui.Row(s.c.Key(label)).Height(40).Radius(20).Padding(0, 18).Center().Label(label).Cursor(ui.CursorPointer).Focusable().OnClick(fn).Background(s.soft)
+	b := ui.Row(s.c.Key(label)).Height(38).Radius(10).Padding(0, 15).AlignSelf(ui.Start).Center().Label(label).Cursor(ui.CursorPointer).Focusable().OnClick(fn).Background(s.soft)
 	if b.Hovered() {
 		b.Background(s.mut.Mix(s.soft, .72))
 	}
-	b.Children(func() { s.txt(label, 14).Font("Bold") })
+	b.Children(func() { s.txt(label, 14) })
 }
 func (s screen) motionValue(b ui.Element, k string, on bool, d int) float32 {
 	var v float32
@@ -65,6 +65,7 @@ func (a *app) nav(n string) {
 	a.series = ""
 	a.offset = 0
 	a.limit = 0
+	a.filter = ""
 }
 func (a *app) popup(n, k string, x, y float32) {
 	a.menu = n
@@ -73,7 +74,16 @@ func (a *app) popup(n, k string, x, y float32) {
 	a.x = x
 	a.y = y
 }
-func (a *app) detail(k string) { a.chosen = k; a.show = true }
+func (a *app) detail(k string) {
+	if a.aggregate(k) {
+		a.series = a.items[k].Name
+		a.offset = 0
+		a.show = false
+		return
+	}
+	a.chosen = k
+	a.show = true
+}
 func (a *app) view(c *ui.Context) {
 	w, h := c.Size()
 	s := screen{a, c, ui.Hex("#202735"), ui.Hex("#16181d"), ui.Hex("#272d38"), ui.Hex("#f1f4fa"), ui.Hex("#a6afbd"), w}
@@ -93,7 +103,7 @@ func (a *app) view(c *ui.Context) {
 		s.player()
 		return
 	}
-	root := ui.Row(c).Fill().Background(s.bg).AlignItems(ui.Stretch).Padding(0, 6, 0, 0)
+	root := ui.Row(c).Fill().Background(s.bg).AlignItems(ui.Stretch).Padding(0, 6, 6, 0)
 	wide := s.motionValue(root, "sidebar", a.Wide, 180)
 	panel := s.motionValue(root, "details", a.show, 200)
 	menu := s.motionValue(root, "menu", a.opened, 140)
@@ -108,7 +118,7 @@ func (a *app) view(c *ui.Context) {
 		ui.Column(c).Width(sw).Padding(12, 14).Gap(5).Clip().Children(func() {
 			s.icon("Menu", func() { a.Wide = !a.Wide; a.save() })
 			ui.Column(c).Height(10)
-			for _, n := range []string{"Home", "Movies", "TV Shows", "My List", "History", "Folders", "Playlists", "Settings"} {
+			for _, n := range []string{"Home", "Library", "My List", "History", "Folders", "Playlists", "Settings"} {
 				if n == "Settings" {
 					ui.Column(c).Grow(1)
 				}
@@ -137,7 +147,17 @@ func (a *app) view(c *ui.Context) {
 				s.icon("Theme", func() { a.Light = !a.Light; a.theme(); a.save() })
 			})
 			if a.notice != "" {
-				ui.Row(c).AlignItems(ui.Center).Children(func() { s.txt(a.notice, 13).Grow(1); s.icon("Close", func() { a.notice = "" }) })
+				ui.Row(c).AlignItems(ui.Center).Children(func() {
+					s.txt(a.notice, 13).Grow(1)
+					if a.retry != "" {
+						s.btn("Compatibility copy", a.convert)
+					}
+					if a.cancel != nil {
+						s.btn("Cancel", func() { a.cancel() })
+					} else {
+						s.icon("Close", func() { a.notice = ""; a.retry = "" })
+					}
+				})
 			}
 			ui.Scroll(c.Key(a.page+a.folder+a.series)).Grow(1).Basis(0).Gap(16).Padding(0, 0, 30, 0).Children(s.content)
 		})
@@ -147,7 +167,7 @@ func (a *app) view(c *ui.Context) {
 			}
 			host := ui.Row(c).Width((pw + 6) * panel).Clip().AlignItems(ui.Stretch)
 			if !dock {
-				host.Absolute().Right(6).Top(0).Height(h)
+				host.Absolute().Right(6).Top(0).Height(h - 6)
 			}
 			host.Children(func() {
 				ui.Column(c).Margin(0, 0, 0, 6).Width(pw).Shrink(0).Background(s.paper).Radius(14).Padding(20).Gap(16).Opacity(panel).Children(func() { s.details(pw - 40) })
@@ -214,9 +234,12 @@ func (s screen) grid(ids []string) {
 				f := s.items[k]
 				ui.Column(s.c.Key(k)).Width(w).Gap(6).Children(func() {
 					s.cover(k, w, w*.54, false)
-					s.txt(f.Name, 15)
+					s.txt(f.Name, 15).Tooltip(f.Name)
 					v := f.Ep
-					if f.Seconds > 0 {
+					if s.aggregate(k) {
+						v = "TV Series"
+					}
+					if f.Seconds > 0 && !s.aggregate(k) {
 						if s.Pos[k] > 0 {
 							v += fmt.Sprintf("    %.0fm left", math.Ceil(max(0, f.Seconds-s.Pos[k])/60))
 						} else {
@@ -253,17 +276,27 @@ func (s screen) content() {
 				continue
 			}
 		} else {
-			if a.page == "Movies" && (f.Ep != "" || a.limit > 0 && f.Seconds > float64(a.limit*60)) {
-				continue
-			}
-			if a.page == "TV Shows" && (f.Ep == "" || a.series != "" && a.series != f.Name) {
-				continue
+			if a.page == "Library" {
+				if a.series != "" {
+					if f.Ep == "" || f.Name != a.series {
+						continue
+					}
+				} else if (a.filter != "" && a.filter != "All" && a.filter != kind(f)) || a.limit > 0 && (f.Seconds <= 0 || f.Seconds > float64(a.limit*60)) {
+					continue
+				}
 			}
 			if a.page == "Folders" && a.folder != "" && filepath.Dir(k) != a.folder {
 				continue
 			}
 		}
 		ids = append(ids, k)
+	}
+	if a.page == "Library" && a.query == "" {
+		if a.series == "" {
+			ids = a.group(ids)
+		} else {
+			slices.SortStableFunc(ids, func(x, y string) int { return epIndex(a.items[x].Ep) - epIndex(a.items[y].Ep) })
+		}
 	}
 	if len(ids) > 30 {
 		if a.offset >= len(ids) {
@@ -320,47 +353,32 @@ func (s screen) content() {
 				s.txt("Recently added", 23)
 			}
 		case "Settings":
-			s.txt("Settings", 28)
-			s.btn("Switch theme", func() { a.Light = !a.Light; a.theme(); a.save() })
-			s.btn("Refresh library", a.refresh)
-			s.btn(fmt.Sprintf("Speed  %.3g×", a.Rate), func() { a.popup("Playback speed", "", 300, 260) })
-			for _, root := range a.Roots {
-				s.txt(root, 14)
-			}
-			s.btn("Add folder", func() { a.choose(true) })
+			s.settings()
 			return
-		case "Movies":
-			if len(ids) > 0 {
-				s.cover(ids[0], s.w, max(270, s.w*.31), true)
-			}
-			ui.Row(c).AlignItems(ui.Center).Children(func() {
-				s.txt("Movies", 25).Grow(1)
-				v := "Any runtime"
-				if a.limit > 0 {
-					v = fmt.Sprintf("Under %d min", a.limit)
+		case "Library", "Folders":
+			tv := a.page == "Library"
+			if tv && a.series == "" {
+				s.libraryBar()
+				if len(ids) > 0 {
+					s.grid(ids)
+					return
 				}
-				s.drop(v, "Runtime")
-			})
-		case "TV Shows", "Folders":
-			tv := a.page == "TV Shows"
-			if tv && a.series == "" || !tv && a.folder == "" {
+				s.empty()
+				return
+			}
+
+			if !tv && a.folder == "" {
 				s.txt(a.page, 25)
 				seen := map[string]bool{}
 				for _, k := range ids {
 					v := filepath.Dir(k)
-					if tv {
-						v = a.items[k].Name
-					}
+
 					if !seen[v] {
 						seen[v] = true
 						ui.Row(c.Key(v)).Gap(20).AlignItems(ui.Center).Children(func() {
 							s.cover(k, 184, 96, false)
 							s.btn(filepath.Base(v), func() {
-								if tv {
-									a.series = v
-								} else {
-									a.folder = v
-								}
+								a.folder = v
 							})
 						})
 					}
@@ -370,7 +388,9 @@ func (s screen) content() {
 				}
 			} else {
 				s.btn("Back to "+a.page, func() { a.series = ""; a.folder = "" })
-				slices.Sort(ids)
+				if !tv {
+					slices.Sort(ids)
+				}
 				if tv && len(ids) > 0 {
 					s.cover(ids[0], s.w, max(288, s.w*.31), true)
 					s.txt("Episodes", 22)
@@ -379,7 +399,7 @@ func (s screen) content() {
 						f := a.items[k]
 						season := strings.Split(f.Ep, "E")[0]
 						if season != last {
-							s.txt("Season "+strings.TrimLeft(season, "S0"), 17)
+							s.txt("Season "+strconv.Itoa(epIndex(f.Ep)/1000), 17)
 							last = season
 						}
 						ui.Row(c.Key(k)).AlignItems(ui.Center).Gap(14).Children(func() {
@@ -393,6 +413,11 @@ func (s screen) content() {
 				}
 			}
 		case "Playlists":
+			s.txt("Playlists", 25)
+			if len(a.Names) == 0 {
+				s.empty()
+				return
+			}
 			ui.Row(c).Gap(10).Children(func() {
 				s.btn("New playlist", func() { a.draft = ""; a.popup("New playlist", "", 220, 145) })
 				if len(a.Names) > 0 {
@@ -432,9 +457,7 @@ func (s screen) content() {
 		}
 	}
 	if len(ids) == 0 {
-		s.txt("No videos here yet", 20)
-		s.btn("Browse files", func() { a.choose(false) })
-		s.btn("Open folder", func() { a.choose(true) })
+		s.empty()
 		return
 	}
 	s.grid(ids)
@@ -454,16 +477,24 @@ func (s screen) details(w float32) {
 			label = "Resume"
 		}
 		ui.Row(c).Gap(8).Children(func() {
-			s.btn(label, func() { a.play(k) })
-			s.icon("More", func() { x, _ := c.Size(); a.popup("Actions", k, x-282, 270) })
+			primary := s
+			primary.ink = s.paper
+			primary.soft = s.ink
+			primary.btn(label, func() { a.play(k) })
+			icon := "My List"
+			if slices.Contains(a.Saved, k) {
+				icon = "Saved"
+			}
+			s.icon(icon, func() { a.Saved = toggle(a.Saved, k); a.save() })
+			s.icon("Playlists", func() { x, _ := c.Size(); a.popup("Add to playlist", k, x-280, 240) })
 		})
-		s.saveButton(k)
-		s.btn("Add to playlist", func() { x, _ := c.Size(); a.popup("Add to playlist", k, x-280, 220) })
-		s.txt("In this folder", 18)
 		n := 0
 		for _, other := range a.paths {
 			if k == other || filepath.Dir(other) != filepath.Dir(k) {
 				continue
+			}
+			if n == 0 {
+				s.txt("In this folder", 18)
 			}
 			ui.Row(c.Key(other)).Gap(9).AlignItems(ui.Center).Children(func() {
 				s.cover(other, 88, 54, false)
@@ -481,18 +512,20 @@ func (s screen) saveButton(k string) {
 	if slices.Contains(s.Saved, k) {
 		v = "Remove from My List"
 	}
-	s.btn(v, func() { s.Saved = toggle(s.Saved, k); s.save(); s.opened = false })
+	s.menuRow(v, func() { s.Saved = toggle(s.Saved, k); s.save(); s.opened = false })
 }
 func (s screen) overlay(t, w, h float32) {
 	a, c, k := s.app, s.c, s.subject
 	if a.opened {
 		ui.Row(c).Absolute().Left(0).Top(0).Size(w, h).OnClick(func() { a.opened = false })
 	}
-	box := ui.Column(c.Key("popup")).Absolute().Left(max(8, min(w-276, a.x))).Top(max(8, min(h-302, a.y))).Width(268).MaxHeight(290).Background(s.paper).Radius(16).Padding(14).Gap(8).Shadow(0, 5, 24, 0, ui.RGBA(0, 0, 0, .3)).Translate(0, -7*(1-t)).Opacity(t)
+	box := ui.Column(c.Key("popup")).Absolute().Left(max(8, min(w-276, a.x))).Top(max(8, min(h-302, a.y))).Width(268).MaxHeight(290).Background(s.paper).Radius(12).Padding(8).Gap(4).Shadow(0, 5, 24, 0, ui.RGBA(0, 0, 0, .3)).Translate(0, -7*(1-t)).Opacity(t)
 	box.Children(func() {
-		s.txt(a.menu, 17)
-		ui.Scroll(c.Key(a.menu)).MaxHeight(226).Gap(5).Children(func() {
-			item := func(label string, fn func()) { s.btn(label, func() { a.opened = false; fn(); a.save() }) }
+		if a.menu == "Stream URL" || a.menu == "New playlist" {
+			s.txt(a.menu, 17).Margin(6)
+		}
+		ui.Scroll(c.Key(a.menu)).MaxHeight(268).Gap(1).Children(func() {
+			item := func(label string, fn func()) { s.menuRow(label, func() { a.opened = false; fn(); a.save() }) }
 			switch a.menu {
 			case "Add video":
 				item("Stream URL", func() { a.draft = ""; a.popup("Stream URL", "", a.x, a.y) })
@@ -510,6 +543,10 @@ func (s screen) overlay(t, w, h float32) {
 					}
 					a.play(v)
 				})
+			case "Type":
+				for _, n := range categories {
+					item(n, func() { a.filter = n; a.offset = 0 })
+				}
 			case "Runtime":
 				for _, n := range []int{0, 100, 120, 150} {
 					l := "Any runtime"
@@ -572,7 +609,7 @@ func (s screen) exit() {
 func (s screen) player() {
 	a, c, p := s.app, s.c, s.p
 	if e := p.Err(); e != nil {
-		a.notice = e.Error()
+		a.failed(a.now, e)
 		s.exit()
 		c.Invalidate()
 		return

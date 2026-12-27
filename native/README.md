@@ -1,6 +1,6 @@
 # tonton
 
-Native desktop video player, 0.1.0. The Go app uses MyGo and the platform media backend (GStreamer on Linux). The HTML study in mockup/ is separate. The native app does not load a browser, download artwork or include demo films.
+Native desktop video player, 0.1.1. The Go app uses MyGo and the platform media backend (GStreamer on Linux). The HTML study in mockup/ is separate. The native app does not load a browser, download artwork or include demo films.
 
 On Debian 13 amd64 install the .deb with apt. Launch tonton and choose + → Open folder or Local video. You can also pass paths on the command line. Click artwork to inspect, hover for Play, right-click to save or add to playlists. Space pauses, arrows seek ten seconds and Escape returns. Use Settings to refresh after file changes.
 
@@ -19,3 +19,9 @@ The shell and panel tests use the MyGo headless renderer. Set SHOTS=1 only in a 
 ## Comparison with Nada 0.3.30
 
 Shared design decisions include Onest, a narrow navigation rail, a 6 px panel gap, local-first artwork and a settings file. The sidebar uses 180 ms, details 200 ms and menus 140 ms. Reduced motion skips them. Theme colors switch immediately. The catalog pages through 30 local entries at a time. Unlike Nada, this version has manual refresh instead of a watcher, a basic playlist queue, no desktop media bus or connected account, and no release automation. Benchmarking actual display smoothness on Wayland is still pending.
+
+## 0.1.1
+
+Library replaces the two media routes. Episode markers override duration. Non-episodes at least one hour long, or at least twenty minutes with a year in the title, are estimated as movies. Remaining files appear under Other. A title match is a heuristic. Similar show names can merge. Search still finds individual files.
+
+On local decoder failure, Compatibility copy converts the first video and optional first audio track to temporary VP8/Vorbis WebM via FFmpeg. This runs locally and can require substantial time and free disk space. Other tracks, HDR and subtitle streams are not preserved in the copy. The original stays unchanged. Tonton removes the temporary file when playback closes normally. A crash may leave a compat-*.webm file in the config directory. This option does not apply to network streams.

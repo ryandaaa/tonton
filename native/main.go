@@ -50,6 +50,8 @@ type state struct {
 	Volume, Rate                       float64
 }
 type app struct {
+	filter, retry, temp, pending string
+	cancel                       context.CancelFunc
 	state
 	dir, page, query, notice, chosen, menu, subject, draft, collection, folder, series, now string
 	items                                                                                   map[string]film
@@ -123,6 +125,10 @@ func main() {
 	if e := mygo.App.Run(); e != nil {
 		panic(e)
 	}
+	if a.cancel != nil {
+		a.cancel()
+		os.Remove(a.pending)
+	}
 	a.stop()
 	a.save()
 }
@@ -137,7 +143,9 @@ func (a *app) theme() {
 	mygo.Theme.SetSource(t)
 	a.win.SetWindowButtonsTheme(t)
 	a.win.SetBackgroundColor(b)
-	mygo.Theme.SetGTKCSS(fmt.Sprintf("headerbar.titlebar, window > .titlebar {background-image:none;background-color:%s;color:%s}", b, f))
+	if e := mygo.Theme.SetGTKCSS(fmt.Sprintf("headerbar.titlebar, window > .titlebar, headerbar.titlebar:backdrop, window > .titlebar:backdrop {background-image:none;background-color:%s;color:%s;border:none;border-bottom-width:0;box-shadow:none;outline:none;} .titlebar label, .titlebar button {color:%s;text-shadow:none;}", b, f, f)); e != nil {
+		fmt.Fprintln(os.Stderr, e)
+	}
 }
 func add(v []string, k string) []string {
 	if !slices.Contains(v, k) {
@@ -292,7 +300,12 @@ func (a *app) art(k string) ui.ImageSource {
 	a.images[k] = src
 	return src
 }
-func (a *app) play(k string) {
+func (a *app) play(k string) { a.openVideo(k, k) }
+func (a *app) openVideo(k, path string) {
+	if a.cancel != nil {
+		return
+	}
+	a.retry = ""
 	a.stop()
 	a.notice = ""
 	var e error
@@ -306,10 +319,10 @@ func (a *app) play(k string) {
 		k = ""
 		a.items[""] = film{Name: u.Hostname()}
 	} else {
-		a.p, e = video.Open(k)
+		a.p, e = video.Open(path)
 	}
 	if e != nil {
-		a.notice = e.Error()
+		a.failed(k, e)
 		return
 	}
 	a.now = k
@@ -337,6 +350,10 @@ func (a *app) stop() {
 		}
 	}
 	a.p.Close()
+	if a.temp != "" {
+		os.Remove(a.temp)
+		a.temp = ""
+	}
 	a.p = nil
 	a.save()
 }
