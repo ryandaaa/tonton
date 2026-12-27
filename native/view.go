@@ -231,6 +231,9 @@ func clock(sec float64) string { return fmt.Sprintf("%d:%02d", int(sec)/60, int(
 func (s screen) cover(k string, w, h float32, big bool) {
 	c := s.c
 	f := s.items[k]
+	grouped := s.aggregate(k)
+	unavailable := s.libraryPathUnavailable(k) && !grouped
+	canPlay := !unavailable && !grouped
 	b := ui.Column(c.Key("art"+k)).Size(w, h).Clip().Background(s.soft).Justify(ui.End).Label("Details " + f.Name).Focusable().Cursor(ui.CursorPointer).OnClick(func() { s.detail(k) })
 	if !big {
 		b.Radius(8)
@@ -259,17 +262,34 @@ func (s screen) cover(k string, w, h float32, big bool) {
 						z := s
 						z.ink = ui.Hex("#16181d")
 						z.soft = ui.Hex("#ffffff")
-						z.btn("Play", func() { s.play(k) })
+						if canPlay {
+							if s.page == "Library" && s.series != "" && s.query == "" {
+								label := "Play"
+								if s.seriesResume(s.visibleLibraryIDs()) != "" {
+									label = "Continue"
+								}
+								z.btn(label, func() { s.startSeriesQueue("", true) })
+							} else {
+								z.btn("Play", func() { s.playVisible(k) })
+							}
+						}
+						if unavailable {
+							z.txt("Source unavailable", 13).TextColor(ui.Hex("#ffffff"))
+						}
 						z.ink = ui.Hex("#ffffff")
 						z.soft = ui.RGBA(10, 12, 16, .68)
 						z.btn("More info", func() { s.detail(k) })
 					})
 				}
 			})
-		} else if b.Hovered() {
-			ui.Row(c).Absolute().Right(9).Bottom(9).Radius(20).Background(ui.RGBA(0, 0, 0, .7)).Children(func() { z := s; z.ink = ui.Hex("#ffffff"); z.icon("Play", func() { s.play(k) }) })
+		} else if unavailable {
+			ui.Row(c).Absolute().Left(6).Bottom(6).Radius(5).Background(ui.RGBA(0, 0, 0, .72)).Padding(4, 8).Children(func() {
+				s.txt("Unavailable", 12).TextColor(ui.Hex("#ffffff"))
+			})
+		} else if canPlay && b.Hovered() {
+			ui.Row(c).Absolute().Right(9).Bottom(9).Radius(20).Background(ui.RGBA(0, 0, 0, .7)).Children(func() { z := s; z.ink = ui.Hex("#ffffff"); z.icon("Play", func() { s.playVisible(k) }) })
 		}
-		if f.Seconds > 0 && s.Pos[k] > 0 {
+		if !grouped && f.Seconds > 0 && s.Pos[k] > 0 {
 			ui.Row(c).Absolute().Left(0).Bottom(0).Width(w * min(1, float32(s.Pos[k]/f.Seconds))).Height(4).Background(ui.Hex("#ffffff"))
 		}
 	})
@@ -286,7 +306,14 @@ func (s screen) grid(ids []string) {
 					s.txt(f.Name, 15).Tooltip(f.Name)
 					v := f.Ep
 					if s.aggregate(k) {
-						v = "TV Series"
+						stat := s.seriesCardInfo(k)
+						v = fmt.Sprintf("%d episodes", stat.count)
+						if stat.count == 1 {
+							v = "1 episode"
+						}
+						if stat.duplicate {
+							v += "  " + filepath.Base(filepath.Dir(stat.folder)) + "/" + filepath.Base(stat.folder)
+						}
 					}
 					if f.Seconds > 0 && !s.aggregate(k) {
 						if s.Pos[k] > 0 {
@@ -350,6 +377,9 @@ func (s screen) content() {
 				for _, k := range a.Recent {
 					if _, ok := a.items[k]; ok && a.Pos[k] > 0 {
 						next = append(next, k)
+						if len(next) >= s.columns() {
+							break
+						}
 					}
 				}
 				if len(next) > 0 {
@@ -391,7 +421,13 @@ func (s screen) content() {
 			} else {
 				s.btn("Back to "+a.page, func() { a.series = ""; a.seriesKey = ""; a.folder = ""; a.offset = 0 })
 				if tv && len(ids) > 0 {
-					s.cover(ids[0], s.w, max(288, s.w*.31), true)
+					all := a.visibleLibraryIDs()
+					// Header/series queue stay independent of the displayed page.
+					hero := all[0]
+					if resume := a.seriesResume(all); resume != "" {
+						hero = resume
+					}
+					s.cover(hero, s.w, max(288, s.w*.31), true)
 					s.txt("Episodes", 22)
 					last := ""
 					for _, k := range ids {
@@ -405,7 +441,9 @@ func (s screen) content() {
 							s.cover(k, 160, 88, false)
 							s.txt(f.Ep, 15)
 							s.txt(filepath.Base(k), 14).Grow(1)
-							s.icon("Play", func() { a.play(k) })
+							if !a.libraryPathUnavailable(k) {
+								s.icon("Play", func() { a.startSeriesQueue(k, false) })
+							}
 						})
 					}
 					return
@@ -445,7 +483,9 @@ func (s screen) content() {
 				ui.Row(c.Key(k)).AlignItems(ui.Center).Gap(16).Children(func() {
 					s.cover(k, 160, 86, false)
 					s.txt(a.items[k].Name, 16).Grow(1)
-					s.icon("Play", func() { s.play(k) })
+					if !a.libraryPathUnavailable(k) {
+						s.icon("Play", func() { s.play(k) })
+					}
 					s.icon("Close", func() { a.Recent = remove(a.Recent, k); a.save() })
 				})
 			}
@@ -476,11 +516,25 @@ func (s screen) details(w float32) {
 		if a.Pos[k] > 0 {
 			label = "Resume"
 		}
+		unavailable := a.libraryPathUnavailable(k)
+		if unavailable {
+			s.txt("Source unavailable", 14).TextColor(s.mut)
+		}
 		ui.Row(c).Gap(8).Children(func() {
 			primary := s
 			primary.ink = s.paper
 			primary.soft = s.ink
-			primary.btn(label, func() { a.play(k) })
+			if unavailable {
+				primary.btn("Refresh", a.refresh)
+			} else {
+				primary.btn(label, func() {
+					if a.page == "Library" && a.series != "" && a.query == "" {
+						a.startSeriesQueue(k, false)
+					} else {
+						a.play(k)
+					}
+				})
+			}
 			icon := "My List"
 			if slices.Contains(a.Saved, k) {
 				icon = "Saved"
@@ -618,16 +672,27 @@ func (s screen) overlay(t, w, h float32) {
 			case "Playback speed":
 				s.speedMenu()
 			case "Actions":
-				item("Play", func() { a.play(k) })
-				if a.Pos[k] > 0 {
-					item("Play from start", func() { a.playFromStart(k) })
+				if a.aggregate(k) {
+					item("Open series", func() { a.detail(k) })
+					item("Play episodes", func() { a.detail(k); a.startSeriesQueue("", true) })
+					break
+				}
+				if a.libraryPathUnavailable(k) {
+					item("Refresh library", a.refresh)
+				} else {
+					item("Play", func() { a.playVisible(k) })
+					if a.Pos[k] > 0 {
+						item("Play from start", func() { a.playFromStart(k) })
+					}
 				}
 				s.saveButton(k)
 				item("Add to playlist", func() { a.popup("Add to playlist", k, a.x, a.y) })
 				if a.page == "Playlists" && a.query == "" {
 					rows := a.Lists[a.collection]
 					if idx := slices.Index(rows, k); idx >= 0 {
-						item("Play from here", func() { a.startPlaylist(k) })
+						if !a.libraryPathUnavailable(k) {
+							item("Play from here", func() { a.startPlaylist(k) })
+						}
 						if idx > 0 {
 							item("Move up", func() { a.movePlaylistItem(k, -1) })
 							item("Move to front", func() { a.Lists[a.collection] = append([]string{k}, remove(a.Lists[a.collection], k)...) })

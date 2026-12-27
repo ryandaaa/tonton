@@ -13,12 +13,15 @@ var seasonFolder = regexp.MustCompile(`(?i)^(?:season[ _.-]*[0-9]{1,3}|s[0-9]{1,
 
 // Same named series in unrelated directories are independent. Conventional
 // Season 1/Season 2 subfolders share their parent show's identity.
-func seriesIdentity(path, name string) string {
+func seriesDirectory(path string) string {
 	dir := filepath.Dir(path)
 	if seasonFolder.MatchString(filepath.Base(dir)) {
 		dir = filepath.Dir(dir)
 	}
-	return pathMapKey(dir) + "\x00" + strings.ToLower(strings.TrimSpace(name))
+	return dir
+}
+func seriesIdentity(path, name string) string {
+	return pathMapKey(seriesDirectory(path)) + "\x00" + strings.ToLower(strings.TrimSpace(name))
 }
 func libraryMatch(key string, f film, tokens []string) bool {
 	if len(tokens) == 0 {
@@ -85,4 +88,46 @@ func (a *app) sortLibraryIDs(ids []string, mode string, folders bool) {
 	for i, row := range rows {
 		ids[i] = row.key
 	}
+}
+
+type seriesCardStat struct {
+	count        int
+	name, folder string
+	duplicate    bool
+}
+type seriesCardIndex struct {
+	revision uint64
+	count    int
+	groups   map[string]seriesCardStat
+}
+
+func (a *app) seriesCardInfo(key string) seriesCardStat {
+	index := a.libraryView.seriesCards
+	if index == nil || index.revision != a.libraryScan.revision || index.count != len(a.paths) || a.dir == "" {
+		index = &seriesCardIndex{revision: a.libraryScan.revision, count: len(a.paths), groups: map[string]seriesCardStat{}}
+		names := map[string]int{}
+		for _, k := range a.paths {
+			f := a.items[k]
+			if f.Ep == "" {
+				continue
+			}
+			id := seriesIdentity(k, f.Name)
+			stat, exists := index.groups[id]
+			if !exists {
+				stat.name = strings.ToLower(strings.TrimSpace(f.Name))
+				stat.folder = seriesDirectory(k)
+				names[stat.name]++
+			}
+			stat.count++
+			index.groups[id] = stat
+		}
+		for id, stat := range index.groups {
+			stat.duplicate = names[stat.name] > 1
+			index.groups[id] = stat
+		}
+		if a.dir != "" {
+			a.libraryView.seriesCards = index
+		}
+	}
+	return index.groups[seriesIdentity(key, a.items[key].Name)]
 }

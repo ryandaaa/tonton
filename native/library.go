@@ -165,6 +165,7 @@ type libraryViewCache struct {
 	key         libraryViewKey
 	ids         []string
 	folderIndex *folderSiblingIndex
+	seriesCards *seriesCardIndex
 }
 
 func (a *app) visibleLibraryIDs() []string {

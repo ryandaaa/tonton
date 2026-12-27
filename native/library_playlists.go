@@ -102,11 +102,8 @@ func playlistQueue(ids []string, from string) []string {
 	}
 	return slices.Clone(ids)
 }
-func (a *app) startPlaylist(from string) bool {
-	if a.page != "Playlists" || a.query != "" {
-		return false
-	}
-	rows := playlistQueue(a.visibleLibraryIDs(), from)
+func (a *app) startOrderedQueue(ids []string, from string) bool {
+	rows := playlistQueue(ids, from)
 	if len(rows) == 0 {
 		return false
 	}
@@ -116,6 +113,46 @@ func (a *app) startPlaylist(from string) bool {
 	a.queue = rows[1:]
 	return true
 }
+func (a *app) startPlaylist(from string) bool {
+	if a.page != "Playlists" || a.query != "" {
+		return false
+	}
+	return a.startOrderedQueue(a.visibleLibraryIDs(), from)
+}
+func (a *app) seriesResume(ids []string) string {
+	// Only use a genuine saved resume within this exact series identity.
+	// Unrelated series with the same title are deliberately excluded.
+	// A short history normally finds a match before doing any allocation.
+	var members map[string]bool
+	checked := 0
+	for _, k := range a.Recent {
+		if a.Pos[k] <= 0 {
+			continue
+		}
+		checked++
+		if checked == 8 && len(ids) > 32 {
+			members = make(map[string]bool, len(ids))
+			for _, id := range ids {
+				members[id] = true
+			}
+		}
+		if (members != nil && members[k]) || (members == nil && slices.Contains(ids, k)) {
+			return k
+		}
+	}
+	return ""
+}
+func (a *app) startSeriesQueue(from string, resume bool) bool {
+	if a.page != "Library" || a.series == "" || a.query != "" {
+		return false
+	}
+	rows := a.visibleLibraryIDs()
+	if from == "" && resume {
+		from = a.seriesResume(rows)
+	}
+	return a.startOrderedQueue(rows, from)
+}
+
 func (a *app) advanceQueue() bool {
 	if len(a.queue) == 0 {
 		return false
@@ -135,4 +172,12 @@ func (a *app) playFromStart(k string) bool {
 	a.Pos[k] = 0
 	a.save()
 	return true
+}
+
+func (a *app) playVisible(k string) {
+	if a.page == "Library" && a.series != "" && a.query == "" {
+		a.startSeriesQueue(k, false)
+	} else {
+		a.play(k)
+	}
 }
