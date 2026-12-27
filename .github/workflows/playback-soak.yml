@@ -3,7 +3,7 @@ on:
   push:
     branches: ['dev/playback-016']
     paths:
-      - 'native/playback_long_soak_test.go'
+      - 'native/internal/app/playback_long_soak_test.go'
       - '.github/workflows/playback-soak.yml'
   workflow_dispatch:
 permissions:
@@ -41,4 +41,4 @@ jobs:
           MPV_TEST: '1'
           TONTON_MPV_RENDERER: sw
           TONTON_MPV_NULL_AUDIO: '1'
-        run: go test -mod=readonly -count=1 -v -timeout 40m -run '^TestAdvancedLongSoak$' .
+        run: go test -mod=readonly -count=1 -v -timeout 40m -run '^TestAdvancedLongSoak$' ./internal/app

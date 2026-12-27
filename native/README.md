@@ -15,6 +15,8 @@ The native Linux System engine uses GStreamer and remains the default. Optional 
 - N/P next/previous in queue; Enter or F11 toggle fullscreen; Escape leaves fullscreen/player.
 - Advanced: Page Up/Down chapter navigation, comma/period frame step, Shift+S save the displayed video frame.
 
+For source organization see [native architecture](internal/README.md). Run all package tests from this directory.
+
 Build with Go 1.27.3+ using `go test -mod=readonly ./...`. For actual GStreamer tests enable `MEDIA=1`; for libmpv tests enable `MPV_TEST=1` (see the gate documentation). `sh packaging/debian.sh` builds a **private prerelease** package on this branch, not a stable 0.1.6. Native virtual Linux tests and cross-source compilation are verified; actual physical GPU/audio/display and non-Linux runtime are not.
 
 Telegram sources and online metadata are **not** part of 0.1.6 development. The [Telegram streaming research](docs/TELEGRAM-STREAMING-RESEARCH.md) records a possible future architecture but does not imply an implemented integration.

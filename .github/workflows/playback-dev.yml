@@ -47,7 +47,7 @@ jobs:
           TONTON_BACKEND: system
           MEDIA: '1'
           TONTON_TEST_DBUS: '1'
-        run: dbus-run-session -- go test -mod=readonly -count=1 -v -timeout 3m -run '^TestDesktopMediaActualBus$' .
+        run: dbus-run-session -- go test -mod=readonly -count=1 -v -timeout 3m -run '^TestDesktopMediaActualBus$' ./internal/app
       - name: Isolated native prerelease package smoke
         env:
           TONTON_DEV_VERSION: 0.1.6~dev-ci
@@ -91,7 +91,7 @@ jobs:
           MEDIA_HIGHRES: '1'
           MPV_TEST: '1'
         run: |
-          go test -mod=readonly -count=1 -v -timeout 12m -run '^TestPlaybackMatrix|TestPlaybackHighResolution|TestAdvanced|TestSubtitle' .
+          go test -mod=readonly -count=1 -v -timeout 12m -run '^TestPlaybackMatrix|TestPlaybackHighResolution|TestAdvanced|TestSubtitle' ./internal/app ./internal/subtitle
       - name: Software EGL render, subtitle, resize and teardown
         env:
           CGO_ENABLED: '0'
@@ -101,7 +101,7 @@ jobs:
           TONTON_BACKEND: mpv
           TONTON_MPV_NULL_AUDIO: '1'
           MEDIA_MATRIX: '1'
-        run: go test -mod=readonly -count=1 -v -timeout 8m -run '^TestAdvanced(Styled|Hidden|Repeated|Retired|CaptureActualDisplayedFrame|EncodedSidecar|OrderedSubtitleMutations|AutomaticSSA|ChannelMetadata|VideoFit|SourceRotation|HTTPBufferingRecovery|HTTPProgressive|HTTPStalledOpenClose|ExplicitStreamRetryIsSessionOnly)|^TestPlaybackMatrix$' .
+        run: go test -mod=readonly -count=1 -v -timeout 8m -run '^TestAdvanced(Styled|Hidden|Repeated|Retired|CaptureActualDisplayedFrame|EncodedSidecar|OrderedSubtitleMutations|AutomaticSSA|ChannelMetadata|VideoFit|SourceRotation|HTTPBufferingRecovery|HTTPProgressive|HTTPStalledOpenClose|ExplicitStreamRetryIsSessionOnly)|^TestPlaybackMatrix$' ./internal/app
       - name: Virtual PulseAudio PCM routing and live tracks
         shell: bash
         run: sh scripts/check-private-pcm.sh
@@ -112,8 +112,8 @@ jobs:
           TONTON_MPV_NULL_AUDIO: '1'
           MEDIA: '1'
           TONTON_TEST_DBUS: '1'
-        run: dbus-run-session -- go test -mod=readonly -count=1 -v -timeout 3m -run '^TestDesktopMediaActualBus$' .
+        run: dbus-run-session -- go test -mod=readonly -count=1 -v -timeout 3m -run '^TestDesktopMediaActualBus$' ./internal/app
       - name: Race for native libmpv lifecycle
         env:
           MPV_TEST: '1'
-        run: go test -mod=readonly -race -count=1 -timeout 8m -run '^TestAdvanced' .
+        run: go test -mod=readonly -race -count=1 -timeout 8m -run '^TestAdvanced' ./internal/app

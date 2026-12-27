@@ -4,7 +4,7 @@ on:
     branches: ['dev/playback-016']
     paths:
       - '.github/workflows/playback-native-allocator.yml'
-      - 'native/window_allocator_bench_dev.go'
+      - 'native/internal/app/window_allocator_bench_dev.go'
       - 'native/packaging/benchmark-allocator.sh'
   workflow_dispatch:
 permissions:

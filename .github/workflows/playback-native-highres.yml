@@ -4,7 +4,7 @@ on:
     branches: ['dev/playback-016']
     paths:
       - '.github/workflows/playback-native-highres.yml'
-      - 'native/window_highres_bench_dev.go'
+      - 'native/internal/app/window_highres_bench_dev.go'
       - 'native/packaging/benchmark-highres.sh'
   workflow_dispatch:
 permissions:

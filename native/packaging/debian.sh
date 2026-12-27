@@ -26,7 +26,7 @@ mkdir -p "$work"/DEBIAN "$work"/usr/bin "$work"/usr/share/doc/tonton
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build $tags -buildvcs=false -trimpath -ldflags="-s -w -X main.buildVersion=$version" -o "$work/usr/bin/tonton" .
 install -Dm644 packaging/tonton.desktop "$work/usr/share/applications/tonton.desktop"
 install -Dm644 packaging/tonton.svg "$work/usr/share/icons/hicolor/scalable/apps/tonton.svg"
-cp README.md fonts/*OFL.txt "$work/usr/share/doc/tonton/"
+cp README.md internal/assets/fonts/*OFL.txt "$work/usr/share/doc/tonton/"
 cp -r licenses "$work/usr/share/doc/tonton/"
 cat >"$work/DEBIAN/control" <<CONTROL
 Package: tonton

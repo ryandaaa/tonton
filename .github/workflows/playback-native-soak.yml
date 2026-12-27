@@ -4,7 +4,7 @@ on:
     branches: ['dev/playback-016']
     paths:
       - '.github/workflows/playback-native-soak.yml'
-      - 'native/window_long_soak_dev.go'
+      - 'native/internal/app/window_long_soak_dev.go'
   workflow_dispatch:
 permissions:
   contents: read

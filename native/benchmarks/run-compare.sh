@@ -10,7 +10,7 @@ case "$mode" in playing|paused) ;; *) echo "Mode must be playing or paused" >&2;
 mkdir -p "$out"
 testbin="$(mktemp "$out/tonton-test.XXXXXXXX")"
 trap 'rm -f "$testbin"' EXIT
-go test -mod=readonly -c -o "$testbin" .
+go test -mod=readonly -c -o "$testbin" ./internal/app
 marker="drawbox=x=iw*0.4:y=ih*0.4:w=iw*0.2:h=ih*0.2:color=red:t=fill:enable='eq(mod(floor(t/2),3),0)',drawbox=x=iw*0.4:y=ih*0.4:w=iw*0.2:h=ih*0.2:color=green:t=fill:enable='eq(mod(floor(t/2),3),1)',drawbox=x=iw*0.4:y=ih*0.4:w=iw*0.2:h=ih*0.2:color=blue:t=fill:enable='eq(mod(floor(t/2),3),2)'"
 rc=0
 for h in 720 1080; do

@@ -7,6 +7,8 @@ on:
       - 'native/go.mod'
       - 'native/go.sum'
       - 'native/packaging/**'
+      - 'native/main.go'
+      - 'native/internal/**'
   workflow_dispatch:
 permissions:
   contents: read
@@ -45,4 +47,5 @@ jobs:
       - name: Compile executable and test binary (not runtime certification)
         run: |
           go build -mod=readonly -trimpath -buildvcs=false -o /tmp/tonton-cross .
-          go test -mod=readonly -c -o /tmp/tonton-cross.test .
+          mkdir -p /tmp/tonton-cross-tests
+          go test -mod=readonly -c -o /tmp/tonton-cross-tests/ ./internal/...
