@@ -19,3 +19,15 @@ Nada already has a local TDLib login, channel selection, metadata/indexing, comp
 4. Test synthetic video fixtures with delayed ranges, interrupted downloads, repeated seeks, stale session/file IDs and removable cache. Then validate actual Telegram transfers using explicitly authorized media and user sign-in. Treat full-file fallback and offline download as separate choices.
 
 Avoid joining channels automatically, deleting chat media, exposing credentials, or streaming material the owner has not authorized. Do not claim support based on README features alone. Verify the capability independently before including it in a stable release.
+
+## Generic HTTP prerequisite verified
+
+The 0.1.6 development suite now has a real controlled progressive HTTP
+test (`playback_progressive_test.go`) independent of Telegram. A synthetic
+30 MB MP4 produces actual picture and low-latency distant seeks with only
+a small portion of the file transferred in both engines. Tests also cover
+an MP4 with its metadata index near the end, which requires a tail byte
+request before decoding, and closing a stalled Advanced stream before
+opening a local video. This increases confidence in a future authenticated
+loopback range adapter, but does not establish Telegram client/TDLib
+behavior, server limits, private-channel access, or user credentials.
