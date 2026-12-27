@@ -852,6 +852,9 @@ func (s screen) player() {
 	if !a.opened && c.Shortcut(0, ui.KeyM) {
 		a.toggleMute()
 	}
+	if _, ok := p.(displayedFrameCapturer); ok && !a.opened && c.Shortcut(ui.Shift, ui.KeyS) {
+		a.saveDisplayedFrame()
+	}
 	secs, d := p.Position().Seconds(), p.Duration().Seconds()
 	jump := func(sec float64, relative bool) {
 		now := time.Now()

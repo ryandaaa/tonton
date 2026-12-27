@@ -109,6 +109,9 @@ func (s screen) transportMenu() {
 	if _, ok := a.p.(videoViewControls); ok {
 		s.menuRow("Video view", func() { a.popup("Video view", "", a.x, a.y) })
 	}
+	if _, ok := a.p.(displayedFrameCapturer); ok {
+		s.menuRow("Save frame", func() { a.opened = false; a.saveDisplayedFrame() })
+	}
 	if len(a.queueBack) > 0 {
 		s.menuRow("Previous video", func() { a.opened = false; a.navigateQueue(false, true) })
 	}

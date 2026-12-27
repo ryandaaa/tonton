@@ -44,5 +44,8 @@ media. Never alter the only copy of a video.
   resume state survive restart. Compare the same workflow in VLC.
 - Test canceling a conversion with a disposable unsupported file. Confirm
   original bytes remain unchanged and no new copy is adopted after cancel.
+- In Advanced playback, choose Save frame from Playback tools on a disposable
+  video. Confirm the PNG captures the visible video/subtitles without player
+  chrome, cancelling writes nothing, and an existing filename is not replaced.
 - Record any unexpected behavior; do not mark a gate green on an unverified
   device. No stable package or release tag until all agreed gates pass.

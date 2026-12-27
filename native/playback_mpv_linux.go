@@ -1086,6 +1086,28 @@ func (p *mpvPlayer) releaseRetiredFrames() {
 func (p *mpvPlayer) RetireSurface() {
 	p.bitmap = nil
 }
+
+// Called on the UI owner. Allocate outside the mailbox lock and copy the
+// exact consumed raster (video plus any native subtitle/letterbox), never
+// an unconsumed frame or a later-recycled buffer.
+func (p *mpvPlayer) CaptureDisplayedFrame() *image.RGBA {
+	p.frameMu.Lock()
+	src := p.displayed
+	if p.closing.Load() || !validCapturedFrame(src) {
+		p.frameMu.Unlock()
+		return nil
+	}
+	bounds := src.Bounds()
+	p.frameMu.Unlock()
+	out := image.NewRGBA(bounds)
+	p.frameMu.Lock()
+	defer p.frameMu.Unlock()
+	if p.closing.Load() || p.displayed != src {
+		return nil
+	}
+	copy(out.Pix, src.Pix[:len(out.Pix)])
+	return out
+}
 func surfaceSize(w, h float32) (int, int) { return surfaceSizeQuality(w, h, videoQualityAuto) }
 func surfaceSizeQuality(w, h float32, quality int) (int, int) {
 	maxW, maxH := 1920, 1080

@@ -55,6 +55,7 @@ type app struct {
 	desktopMedia                  *desktopMedia
 	filter, retry, temp, pending  string
 	trackJob                      *audioPreparationJob
+	frameCapture                  *frameCaptureJob
 	watchCancel                   context.CancelFunc
 	watchPending                  bool
 	libraryScan                   libraryScanState
@@ -139,6 +140,7 @@ func main() {
 		panic(e)
 	}
 	a.closeDesktopMedia()
+	a.finishFrameCapture()
 	a.shutdownCompatibility()
 	a.shutdownTrack()
 	if a.watchCancel != nil {
