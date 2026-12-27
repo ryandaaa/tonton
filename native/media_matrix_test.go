@@ -29,6 +29,10 @@ var matrixCases = []matrixCase{
 	{"vp9-opus", "webm", "libvpx-vp9", "yuv420p", "libopus", false, false},
 	{"av1", "mkv", "libaom-av1", "yuv420p", "", false, false},
 	{"mkv-ass-multichannel", "mkv", "libx264", "yuv420p", "ac3", true, true},
+	{"mpeg2-transport-stream", "ts", "mpeg2video", "yuv420p", "mp2", false, false},
+	{"wmv-asf", "wmv", "wmv2", "yuv420p", "wmav2", false, false},
+	{"flv-avc", "flv", "libx264", "yuv420p", "aac", false, false},
+	{"avi-mpeg4", "avi", "mpeg4", "yuv420p", "libmp3lame", false, false},
 }
 
 func matrixEnabled(t *testing.T, env string) {

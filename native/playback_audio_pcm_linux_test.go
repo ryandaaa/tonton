@@ -100,16 +100,15 @@ func newPrivatePulse(t *testing.T) privatePulse {
 	// Prevent discovery or autospawn of an existing host audio instance.
 	// All runtime/config/cookie state belongs to this disposable directory.
 	for key, val := range map[string]string{
-		"HOME":               filepath.Join(dir, "home"),
-		"XDG_RUNTIME_DIR":    filepath.Join(dir, "run"),
-		"XDG_CONFIG_HOME":    filepath.Join(dir, "config"),
-		"XDG_CACHE_HOME":     filepath.Join(dir, "cache"),
-		"PULSE_STATE_PATH":   filepath.Join(dir, "state"),
-		"PULSE_RUNTIME_PATH": filepath.Join(dir, "run"),
-		"PULSE_SERVER":       "unix:" + p.socket,
-		"PULSE_COOKIE":       cookie,
-		"PULSE_CLIENTCONFIG": clientConfig,
-		"PULSE_SINK":         "", "PULSE_SOURCE": "",
+		"HOME":                     filepath.Join(dir, "home"),
+		"XDG_RUNTIME_DIR":          filepath.Join(dir, "run"),
+		"XDG_CONFIG_HOME":          filepath.Join(dir, "config"),
+		"XDG_CACHE_HOME":           filepath.Join(dir, "cache"),
+		"PULSE_STATE_PATH":         filepath.Join(dir, "state"),
+		"PULSE_RUNTIME_PATH":       filepath.Join(dir, "run"),
+		"PULSE_SERVER":             "unix:" + p.socket,
+		"PULSE_COOKIE":             cookie,
+		"PULSE_CLIENTCONFIG":       clientConfig,
 		"PIPEWIRE_RUNTIME_DIR":     filepath.Join(dir, "run"),
 		"ALSA_CONFIG_PATH":         alsaConfig,
 		"JACK_NO_START_SERVER":     "1",
@@ -118,6 +117,14 @@ func newPrivatePulse(t *testing.T) privatePulse {
 		"DBUS_SYSTEM_BUS_ADDRESS":  "unix:path=" + filepath.Join(dir, "absent-bus"),
 	} {
 		t.Setenv(key, val)
+	}
+	// Empty overrides are not necessarily equivalent to absent overrides
+	// in libpulse. Let the private server choose its own default sink.
+	for _, key := range []string{"PULSE_SINK", "PULSE_SOURCE"} {
+		t.Setenv(key, "") // registers restoration of the original environment
+		if e := os.Unsetenv(key); e != nil {
+			t.Fatal(e)
+		}
 	}
 	logPath := filepath.Join(dir, "server.log")
 	server := exec.Command("pulseaudio", "-n", "--daemonize=no", "--exit-idle-time=-1", "--use-pid-file=no", "--disable-shm=yes", "--realtime=no", "--high-priority=no", "--log-level=warn", "--log-target=file:"+logPath,
@@ -326,7 +333,11 @@ func TestAudioOutputPCM(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	player, e := openAdvancedPlayback(path, false, "Off")
+	// Restrict only this disposable test to the isolated Pulse server.
+	// "auto" chooses the default device *and* driver; the normal application's
+	// driver order is platform-dependent (ALSA null is also deliberately
+	// valid in the sandbox). It must not affect the private-server assertion.
+	player, e := openAdvancedPlaybackDriver(path, false, "Off", "pulse")
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -430,7 +441,17 @@ func TestAudioOutputPCM(t *testing.T) {
 	if !outputs.SelectAudioOutput("auto") {
 		t.Fatal("Default output rejected")
 	}
+	t.Cleanup(func() {
+		if t.Failed() {
+			t.Logf("Default selection diagnostics: requested=%q current driver=%q", outputs.RequestedAudioOutput(), outputs.AudioOutputDriver())
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			b, err := pserver.command(ctx, "pactl", "list", "short", "sink-inputs").CombinedOutput()
+			t.Logf("Private sink inputs: %v %s", err, b)
+		}
+	})
 	matrixWait(t, a, tt, 5*time.Second, "Default route", func() bool { return outputs.RequestedAudioOutput() == "auto" && outputs.AudioOutputDriver() == "pulse" })
+	t.Logf("Default selected: requested=%q current driver=%q", outputs.RequestedAudioOutput(), outputs.AudioOutputDriver())
 	verifyPulseInput(t, pserver, "tonton_pcm_a")
 	verifyPulseTone(t, "Default route restored marker B on sink A", pserver, true, pulseMarkerB)
 	if a.p != player || !player.Playing() || a.temp != "" {

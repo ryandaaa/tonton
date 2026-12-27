@@ -276,6 +276,13 @@ type mpvPlayer struct {
 }
 
 func openAdvancedPlayback(path string, remote bool, hardware string) (playbackPlayer, error) {
+	return openAdvancedPlaybackDriver(path, remote, hardware, "")
+}
+
+// A fixed AO permits an isolated virtual PCM test to verify the server's
+// default device without depending on libmpv's automatic driver order.
+// Normal production playback leaves the driver empty.
+func openAdvancedPlaybackDriver(path string, remote bool, hardware, testDriver string) (playbackPlayer, error) {
 	a, err := loadMPV()
 	if err != nil {
 		return nil, err
@@ -318,9 +325,19 @@ func openAdvancedPlayback(path string, remote bool, hardware string) (playbackPl
 		options = append(options, [2]string{"access-references", "no"})
 	}
 	options = append(options, [2]string{"demuxer-lavf-o", `protocol_whitelist="` + allow + `"`})
+	// Transport streams frequently have nonzero start PTS or coarse
+	// indexes; seek from an earlier demuxer point before exact decode.
+	if !remote {
+		switch strings.ToLower(filepath.Ext(path)) {
+		case ".ts", ".m2ts", ".mts":
+			options = append(options, [2]string{"hr-seek-demuxer-offset", "2"})
+		}
+	}
 	// Null output is explicitly a test facility, never the normal setting.
 	if os.Getenv("TONTON_MPV_NULL_AUDIO") == "1" {
 		options = append(options, [2]string{"ao", "null"})
+	} else if testDriver != "" {
+		options = append(options, [2]string{"ao", testDriver})
 	}
 	for _, o := range options {
 		if e := a.err(a.option(h, o[0], o[1])); e != nil {

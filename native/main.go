@@ -67,6 +67,7 @@ type app struct {
 	cancel                        context.CancelFunc
 	state
 	dir, page, query, notice, chosen, menu, subject, draft, collection, folder, series, now string
+	librarySort, seriesKey                                                                  string
 	items                                                                                   map[string]film
 	paths, queue                                                                            []string
 	thumbnails                                                                              thumbnailCache

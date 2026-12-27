@@ -63,6 +63,7 @@ func (a *app) nav(n string) {
 	a.show = false
 	a.folder = ""
 	a.series = ""
+	a.seriesKey = ""
 	a.offset = 0
 	a.limit = 0
 	a.filter = ""
@@ -77,6 +78,7 @@ func (a *app) popup(n, k string, x, y float32) {
 func (a *app) detail(k string) {
 	if a.aggregate(k) {
 		a.series = a.items[k].Name
+		a.seriesKey = seriesIdentity(k, a.series)
 		a.offset = 0
 		a.show = false
 		return
@@ -158,7 +160,9 @@ func (a *app) view(c *ui.Context) {
 				ui.Image(c, brand).Size(114, 36).TextColor(s.ink).Margin(0, 16, 0, 0).OnClick(func() { a.nav("Home") })
 				ui.Row(c).Height(43).Grow(1).Basis(0).Radius(23).AlignItems(ui.Center).Gap(10).Background(s.soft).Padding(0, 16).Children(func() {
 					ui.Icon(c, icons["Search"]).Size(17, 17).TextColor(s.mut)
-					ui.TextInput(c, &a.query).Font("Onest").Label("Search videos").Placeholder("Search movies, series and folders").Grow(1).Background(s.soft).TextColor(s.ink).BorderWidth(0)
+					if ui.TextInput(c, &a.query).Font("Onest").Label("Search videos").Placeholder("Search movies, series and folders").Grow(1).Background(s.soft).TextColor(s.ink).BorderWidth(0).Changed() {
+						a.offset = 0
+					}
 				})
 				s.icon("Add", func() { a.popup("Add video", "", w-300, 66) })
 				s.icon("Theme", func() {
@@ -366,13 +370,7 @@ func (s screen) content() {
 					return
 				}
 			} else {
-				s.btn("Back to "+a.page, func() { a.series = ""; a.folder = ""; a.offset = 0 })
-				if !tv {
-					// The query result is immutable while cached; sort
-					// only this visible page just as before.
-					ids = slices.Clone(ids)
-					slices.Sort(ids)
-				}
+				s.btn("Back to "+a.page, func() { a.series = ""; a.seriesKey = ""; a.folder = ""; a.offset = 0 })
 				if tv && len(ids) > 0 {
 					s.cover(ids[0], s.w, max(288, s.w*.31), true)
 					s.txt("Episodes", 22)
@@ -530,13 +528,17 @@ func (s screen) overlay(t, w, h float32) {
 				for _, n := range categories {
 					item(n, func() { a.filter = n; a.offset = 0 })
 				}
+			case "Sort":
+				for _, mode := range librarySortOptions {
+					item(mode, func() { a.librarySort = mode; a.offset = 0 })
+				}
 			case "Runtime":
 				for _, n := range []int{0, 100, 120, 150} {
 					l := "Any runtime"
 					if n > 0 {
 						l = strconv.Itoa(n) + " min or less"
 					}
-					item(l, func() { a.limit = n })
+					item(l, func() { a.limit = n; a.offset = 0 })
 				}
 			case "Audio & subtitles":
 				if job := a.trackJob; a.trackJobCurrent(job) {

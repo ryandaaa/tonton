@@ -1,0 +1,88 @@
+package main
+
+import (
+	"cmp"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+)
+
+var librarySortOptions = []string{"Recently added", "Title A–Z", "Title Z–A", "Shortest", "Longest"}
+var seasonFolder = regexp.MustCompile(`(?i)^(?:season[ _.-]*[0-9]{1,3}|s[0-9]{1,3})$`)
+
+// Same named series in unrelated directories are independent. Conventional
+// Season 1/Season 2 subfolders share their parent show's identity.
+func seriesIdentity(path, name string) string {
+	dir := filepath.Dir(path)
+	if seasonFolder.MatchString(filepath.Base(dir)) {
+		dir = filepath.Dir(dir)
+	}
+	return pathMapKey(dir) + "\x00" + strings.ToLower(strings.TrimSpace(name))
+}
+func libraryMatch(key string, f film, tokens []string) bool {
+	if len(tokens) == 0 {
+		return true
+	}
+	haystack := strings.ToLower(f.Name + " " + f.Ep + " " + key)
+	for _, tok := range tokens {
+		if !strings.Contains(haystack, tok) {
+			return false
+		}
+	}
+	return true
+}
+func (a *app) sortLibraryIDs(ids []string, mode string, folders bool) {
+	if len(ids) < 2 {
+		return
+	}
+	type row struct {
+		key, title, path string
+		duration         float64
+		stamp            int64
+	}
+	rows := make([]row, len(ids))
+	for i, k := range ids {
+		f := a.items[k]
+		title := f.Name
+		if folders {
+			title = filepath.Base(filepath.Dir(k))
+		}
+		rows[i] = row{key: k, title: strings.ToLower(title), path: strings.ToLower(k), duration: f.Seconds, stamp: f.Stamp}
+	}
+	slices.SortStableFunc(rows, func(x, y row) int {
+		var order int
+		switch mode {
+		case "Title A–Z":
+			order = cmp.Compare(x.title, y.title)
+		case "Title Z–A":
+			order = cmp.Compare(y.title, x.title)
+		case "Shortest", "Longest":
+			if x.duration <= 0 && y.duration > 0 {
+				return 1
+			}
+			if y.duration <= 0 && x.duration > 0 {
+				return -1
+			}
+			if mode == "Shortest" {
+				order = cmp.Compare(x.duration, y.duration)
+			} else {
+				order = cmp.Compare(y.duration, x.duration)
+			}
+		case "Recently added":
+			order = cmp.Compare(y.stamp, x.stamp)
+		default:
+			order = cmp.Compare(x.path, y.path)
+		}
+		if order == 0 {
+			order = cmp.Compare(x.title, y.title)
+		}
+		if order == 0 {
+			order = cmp.Compare(x.path, y.path)
+		}
+		return order
+	})
+	for i, row := range rows {
+		ids[i] = row.key
+	}
+}

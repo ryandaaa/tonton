@@ -1,0 +1,48 @@
+name: Tonton development cross-source
+on:
+  push:
+    branches: ['dev/playback-016']
+    paths:
+      - '.github/workflows/playback-cross.yml'
+      - 'native/go.mod'
+      - 'native/go.sum'
+      - 'native/packaging/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: tonton-cross-source
+  cancel-in-progress: true
+jobs:
+  cross-source:
+    name: Source build (${{ matrix.os }}/${{ matrix.arch }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: linux, arch: arm64}
+          - {os: windows, arch: amd64}
+          - {os: darwin, arch: amd64}
+          - {os: darwin, arch: arm64}
+    defaults:
+      run:
+        working-directory: native
+    env:
+      CGO_ENABLED: '0'
+      GOOS: ${{ matrix.os }}
+      GOARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: native/go.mod
+          cache-dependency-path: native/go.sum
+          check-latest: false
+      - name: Compile executable and test binary (not runtime certification)
+        run: |
+          go build -mod=readonly -trimpath -buildvcs=false -o /tmp/tonton-cross .
+          go test -mod=readonly -c -o /tmp/tonton-cross.test .

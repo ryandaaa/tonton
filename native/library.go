@@ -31,10 +31,11 @@ func (a *app) group(ids []string) []string {
 	for _, k := range ids {
 		f := a.items[k]
 		if f.Ep != "" {
-			if seen[f.Name] {
+			key := seriesIdentity(k, f.Name)
+			if seen[key] {
 				continue
 			}
-			seen[f.Name] = true
+			seen[key] = true
 		}
 		out = append(out, k)
 	}
@@ -68,6 +69,11 @@ func (s screen) libraryBar() {
 		if s.limit > 0 {
 			label = fmt.Sprintf("≤ %d min", s.limit)
 		}
+		sortLabel := s.librarySort
+		if sortLabel == "" {
+			sortLabel = "Recently added"
+		}
+		s.drop(sortLabel, "Sort")
 		s.drop(label, "Runtime")
 	})
 }
@@ -150,9 +156,9 @@ func (s screen) empty() {
 // shelves (history, saved, playlists) are evaluated directly because their
 // membership changes independently of the local index.
 type libraryViewKey struct {
-	revision                            uint64
-	page, query, filter, series, folder string
-	limit                               int
+	revision                                             uint64
+	page, query, filter, series, folder, sort, seriesKey string
+	limit                                                int
 }
 type libraryViewCache struct {
 	valid       bool
@@ -181,11 +187,12 @@ func (a *app) visibleLibraryIDs() []string {
 			cacheable = false
 		}
 	}
-	key := libraryViewKey{revision: a.libraryScan.revision, page: a.page, query: a.query, filter: a.filter, series: a.series, folder: a.folder, limit: a.limit}
+	key := libraryViewKey{revision: a.libraryScan.revision, page: a.page, query: a.query, filter: a.filter, series: a.series, folder: a.folder, limit: a.limit, sort: a.librarySort, seriesKey: a.seriesKey}
 	if cacheable && a.libraryView.valid && a.libraryView.key == key {
 		return a.libraryView.ids
 	}
-	query := strings.ToLower(a.query)
+	query := strings.ToLower(strings.TrimSpace(a.query))
+	tokens := strings.Fields(query)
 	ids := make([]string, 0, min(len(src), 256))
 	for _, k := range src {
 		f, ok := a.items[k]
@@ -193,13 +200,13 @@ func (a *app) visibleLibraryIDs() []string {
 			continue
 		}
 		if query != "" {
-			if !strings.Contains(strings.ToLower(k+" "+f.Name), query) {
+			if !strings.Contains(strings.ToLower(k+" "+f.Name+" "+f.Ep), query) {
 				continue
 			}
 		} else {
 			if a.page == "Library" {
 				if a.series != "" {
-					if f.Ep == "" || f.Name != a.series {
+					if f.Ep == "" || (a.seriesKey == "" && f.Name != a.series) || (a.seriesKey != "" && seriesIdentity(k, f.Name) != a.seriesKey) {
 						continue
 					}
 				} else if (a.filter != "" && a.filter != "All" && a.filter != kind(f)) || a.limit > 0 && (f.Seconds <= 0 || f.Seconds > float64(a.limit*60)) {
@@ -212,9 +219,28 @@ func (a *app) visibleLibraryIDs() []string {
 		}
 		ids = append(ids, k)
 	}
+	// Prefer exact phrase matches. Only relax to all-token search when
+	// no exact title/path/episode phrase exists, avoiding noisy results
+	// caused by a number repeated elsewhere in a directory path.
+	if query != "" && len(ids) == 0 && len(tokens) > 1 {
+		for _, k := range src {
+			if f, ok := a.items[k]; ok && libraryMatch(k, f, tokens) {
+				ids = append(ids, k)
+			}
+		}
+	}
+	if query != "" && a.librarySort != "" {
+		a.sortLibraryIDs(ids, a.librarySort, false)
+	}
+
 	if a.page == "Library" && a.query == "" {
 		if a.series == "" {
 			ids = a.group(ids)
+			// Sort grouped cards after choosing their representative, so
+			// changing sort order does not replace an entire show's artwork.
+			if a.librarySort != "" {
+				a.sortLibraryIDs(ids, a.librarySort, false)
+			}
 		} else {
 			// Normalize the episode sort value once, not repeatedly in
 			// comparisons during a large-series stable sort.
@@ -232,6 +258,10 @@ func (a *app) visibleLibraryIDs() []string {
 			}
 		}
 	}
+	if a.page == "Folders" && a.query == "" && a.folder != "" {
+		a.sortLibraryIDs(ids, "", false)
+	}
+
 	if a.page == "Folders" && a.folder == "" && a.query == "" {
 		seen := make(map[string]bool)
 		groups := ids[:0]
@@ -243,6 +273,7 @@ func (a *app) visibleLibraryIDs() []string {
 			}
 		}
 		ids = groups
+		a.sortLibraryIDs(ids, "Title A–Z", true)
 	}
 	if cacheable {
 		a.libraryView.valid, a.libraryView.key, a.libraryView.ids = true, key, ids
