@@ -50,6 +50,86 @@ main,aside,dialog{border-radius:14px}
 aside img,.tile .cover{border-radius:8px}
 .hero{gap:0;overflow:hidden;border-radius:10px}
 .hero .cover{border-radius:0}
+@font-face{font-family:Anton;src:local('Anton Regular'),local('Anton'),url(Anton.ttf)}
+.topline{display:flex;align-items:center;gap:15px;margin:8px 0 21px;flex-wrap:wrap}
+.topline h1{margin:0 auto 0 0;font-size:32px}
+.topline select,select.pick{background:var(--soft);padding:10px 14px;border-radius:12px;cursor:pointer}
+.marquee{isolation:isolate;position:relative;overflow:hidden;background:#100708;color:white;border-radius:10px;height:clamp(370px,32cqw,535px);padding:3cqw;display:flex;align-items:start;justify-content:center;flex-direction:column;gap:16px}
+.marquee>img{position:absolute;inset:0 0 0 auto;width:83%;height:100%;object-fit:cover;object-position:50% 30%;z-index:-2}
+.marquee:before{content:'';background:linear-gradient(90deg,#090709 0%,#090709 17%,transparent 68%),linear-gradient(0deg,#0009,transparent 48%);inset:0;position:absolute;z-index:-1}
+.marquee.red:before{background:linear-gradient(90deg,#200307 18%,transparent 66%),linear-gradient(0deg,#19010699,transparent 60%)}
+.marquee h1,.mix h1{font:normal clamp(38px,6.4cqw,100px)/1.03 Anton,sans-serif;letter-spacing:-.01em;text-transform:uppercase;max-width:55%;margin:0;text-wrap:balance}
+.marquee.red h1{color:#ff4334;font-size:10.7cqw;letter-spacing:-.045em;line-height:1;position:relative;padding-top:.1em}
+.red h1 span{font-size:.19em;position:absolute;left:.19em;top:-.56em;letter-spacing:.04em}
+.marquee p{margin:0;max-width:415px;width:43%;line-height:1.5;font-size:15px;color:#eee}
+.marquee .pill,.mix .pill{color:#17181d;background:#fff}
+.marquee .ic,.mix .ic{border-radius:50%;background:#ffffff22;color:white;backdrop-filter:blur(15px)}
+.marquee .ic:hover,.mix .ic:hover{background:#ffffff44}
+.flick{position:absolute;bottom:26px;right:28px;display:flex;align-items:center;gap:10px}
+.flick small{font-variant-numeric:tabular-nums;letter-spacing:.08em;margin-right:6px}
+.tabs{display:flex;gap:22px;overflow:auto;align-items:center;padding:4px 0;scrollbar-width:none}
+.tabs button{font-size:15px;color:var(--mut);padding:7px 0;border-bottom:2px solid transparent}
+.tabs button:hover,.tabs .chosen{color:var(--ink);background:none}
+.tabs .chosen{border-color:currentColor;font-weight:700}
+.marquee.tv{background:#031c21;height:clamp(310px,26cqw,470px)}
+.tv>img{width:77%;object-position:50% 48%}
+.tv:before{background:linear-gradient(90deg,#031c21 23%,transparent 62%),linear-gradient(0deg,#001a2099,transparent 50%)}
+.tv.zero h1{font:700 4.15cqw Onest;letter-spacing:.31em;color:#e2fcff}
+.seriesbox{position:relative}.seriesbox .tabs{gap:12px;margin-bottom:15px}
+.seriesbox .tabs button{padding:6px 13px 6px 6px;border-radius:10px;border:0;gap:10px}
+.seriesbox .tabs button.chosen{background:var(--soft)}
+.tabs img{width:62px;height:36px;object-fit:cover;border-radius:5px}
+.episodes{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:22px 14px}
+.episodes .cover{justify-content:end}.epnum{position:absolute;bottom:10px;left:12px;font-size:22px;letter-spacing:-1px;font-weight:bold;text-shadow:0 1px 6px #000}
+.episodes .cover:after{background:linear-gradient(0deg,#0009,transparent 56%)}
+.episodes .current{outline:2px solid var(--ink);outline-offset:3px}
+.mix{position:relative;display:flex;align-items:end;isolation:isolate;height:clamp(260px,26cqw,420px);overflow:hidden;border-radius:10px;color:white;padding:30px;background:var(--soft)}
+.mixart{display:flex;position:absolute;inset:0;z-index:-2}
+.mixart img{flex:1;width:0;object-fit:cover;min-width:0;transition:flex .5s}
+.mixart img:first-child{flex:1.65}.mix:before{content:'';position:absolute;inset:0;background:linear-gradient(10deg,#030509ee,transparent 70%);z-index:-1}
+.mix h1{font-size:clamp(40px,6cqw,90px);margin-bottom:18px;max-width:100%;overflow-wrap:anywhere}
+.mix .row{gap:16px}
+.tr{display:flex;align-items:center;gap:18px;margin:4px 0;border-radius:10px;padding:9px 14px}
+.tr:hover{background:var(--soft)}.tr .thumb{width:140px;aspect-ratio:1.9;position:relative;overflow:hidden;border-radius:7px;background:var(--soft)}
+.thumb img{width:100%;height:100%;object-fit:cover}.thumb svg{position:absolute;color:white;filter:drop-shadow(0 1px 3px #000)}
+.tr .grow{display:block;text-align:left;overflow:hidden;text-overflow:ellipsis}.tr strong{font-size:17px}.tr small{display:block;margin-top:5px;color:var(--mut)}
+.num{width:30px;color:var(--mut);font-variant-numeric:tabular-nums}
+.log{display:grid;grid-template-columns:20% 1fr;margin-top:25px;border-top:1px solid var(--soft);padding-top:18px}
+.log h2{font-size:clamp(20px,3cqw,46px);padding-top:12px}
+.log .thumb{width:185px}.log .tr{border-left:2px solid var(--soft);border-radius:0 10px 10px 0}
+.foldergrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:20px}
+.foldercard{display:block;text-align:left;min-width:0;padding-top:14px;position:relative;isolation:isolate;margin-top:12px}
+.foldercard:before{content:'';position:absolute;inset:0 58% 75% 0;border-radius:10px;background:var(--soft);z-index:-1}
+.foldercard:hover{background:none}.foldercard:hover .strips{transform:translateY(-5px)}
+.strips{display:flex;overflow:hidden;background:var(--soft);border-radius:0 10px 10px 10px;aspect-ratio:2.45;transition:transform .24s}
+.strips img{flex:1;width:0;object-fit:cover}
+.foldercard .row{background:var(--soft);padding:14px;border-radius:0 0 10px 10px;margin-top:-10px;padding-top:22px;position:relative}
+.foldercard .grow{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+dialog:has(.pickgrid){width:min(770px,94vw)}.pickgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:18px 0}
+.pickgrid .mix{height:170px;width:100%;padding:18px;justify-content:space-between;font-size:21px;font-weight:700}
+.pickgrid .mix:first-child{grid-column:span 2;height:205px}
+.empty{padding:12vh 12px;text-align:center}.empty p{color:var(--mut)}
+.savedgrid{display:grid;gap:18px;grid-template-columns:repeat(3,1fr)}
+.savedgrid .tile:first-child{grid-column:span 2;grid-row:span 2;display:flex;flex-direction:column}.savedgrid .tile:first-child .cover{flex:1;aspect-ratio:auto;min-height:230px}
+.savedgrid .tile:first-child b{font-size:24px}
+@container(max-width:900px){.episodes{grid-template-columns:repeat(3,minmax(0,1fr))}.log{grid-template-columns:1fr}.log .thumb{width:120px}.marquee p{width:58%}.marquee.red h1{font-size:13cqw}.tv.zero h1{font-size:5.4cqw}}
+@container(max-width:650px){.marquee,.marquee.tv{padding:17px;justify-content:end;gap:12px;height:360px}.marquee>img{width:100%;object-position:60% 30%}.marquee:before,.marquee.red:before,.marquee.tv:before{background:linear-gradient(0deg,#030304f7,transparent 91%)}.marquee h1,.marquee p{max-width:100%;width:100%}.marquee p{font-size:13px}.marquee.red h1{font-size:19cqw}.tv.zero h1{font-size:7.7cqw}.flick{top:12px;right:12px;bottom:auto}.flick small{display:none}.episodes,.savedgrid{grid-template-columns:repeat(2,minmax(0,1fr))}.tr{gap:8px;padding:6px 0}.tr .thumb,.log .thumb{width:82px}.tr .num,.tr>.mut{display:none}.tr strong{font-size:14px}.mix{padding:15px}.mix .row{gap:6px;flex-wrap:wrap}.mix h1{font-size:36px}.topline{gap:9px}.topline h1{font-size:25px}.topline select{max-width:45%}.seriesbox .tabs img{display:none}.seriesbox .tabs{gap:0}.tr .ic{width:29px}.pickgrid .mix{font-size:14px;padding:9px}}
+dialog:has(.looks){width:min(610px,95vw)}
+.looks{display:flex;gap:16px;margin:24px 0}
+.looks button{flex:1;display:block;text-align:left;min-width:0}
+.looks button:hover{background:none}
+.looks b{display:flex;align-items:center;justify-content:space-between;margin-top:9px}
+.miniature{display:grid;grid-template-columns:2fr 1fr;grid-template-rows:1fr 1fr;height:136px;border-radius:10px;overflow:hidden;padding:22px 10px 10px 30px;position:relative;background:#16181d;box-shadow:inset 20px 0 #202735}
+.miniature.day{background:#fafbfe;box-shadow:inset 20px 0 #e1eaf5}
+.miniature:before{content:'';position:absolute;top:7px;left:32%;right:6%;border-radius:6px;height:9px;background:#272d38}
+.day:before{background:#edf0f6}
+.miniature img{width:100%;height:100%;min-height:0;object-fit:cover}
+.miniature img:first-child{grid-row:span 2}
+.tune{display:flex;justify-content:space-between;align-items:center;padding:12px 0;gap:16px}
+.tune select{background:var(--soft);padding:9px;border-radius:10px}
+.tune input{max-width:44%;accent-color:var(--ink)}
+.seriesbox .tabs{flex-wrap:wrap}
+@media(max-width:600px){.miniature{height:94px}.tune select{max-width:53%}}
 </style>
 <nav></nav><main><header><button class=brand aria-label="tonton home" onclick="go('Home')"><svg viewBox="0 0 183 48" fill="currentColor"><g transform="translate(7 0) skewX(-12)"><g id="ton"><path d="M5 7L16 4V15H24V23H16V33Q16 38 23 35V43Q5 48 5 34V23H1V15H5Z"/><path fill-rule="evenodd" d="M40 14A16 15.5 0 1 1 39.99 14M40 23A5.5 6.5 0 1 0 40.01 23"/><path d="M58 15H69V19C76 10 88 13 88 25V44H77V28C77 21 69 22 69 29V44H58Z"/></g><use href="#ton" x="89"/></g></svg></button><label><i data-lucide=search></i><input type=search id=search placeholder="Search movies, series, and folders" aria-label=Search></label><div id=tools class=row></div></header><div id=content></div></main><aside hidden></aside>
 <dialog></dialog><input type=file id=files multiple accept="video/*" hidden><input type=file id=folder webkitdirectory multiple hidden>
@@ -105,26 +185,89 @@ function chrome(){
 }
 function navTo(i){if(!i){wide=!wide;chrome();return}if(innerWidth<720)wide=false;if(i===8){settings();chrome();return}go(navItems[i][1])}
 function theme(){document.body.classList.toggle('light');chrome()}
-function go(t){q.value='';page=t;panel.hidden=true;sel=-1;main.scrollTop=0;render()}
+function go(t){limit=0;folderIndex=-1;group=0;q.value='';page=t;panel.hidden=true;sel=-1;main.scrollTop=0;render()}
 function dur(m){return (m>=60?Math.floor(m/60)+'h ':'')+Math.floor(m%60)+'m'}
 function art(i){let m=media[i];return (m.img?'<img alt="" src="'+esc(m.img)+'">':icon('video'))+'<button class=hit aria-label="Details for '+esc(m.name)+'" onclick="detail('+i+')"></button>'}
 function tile(i){let m=media[i];return '<div class=tile><div class=cover>'+art(i)+btn('play','Play '+m.name,'play('+i+')','ic hoverplay')+(m.progress?'<div class=track><i style="width:'+m.progress+'%"></i></div>':'')+'</div><b>'+esc(m.name)+'</b><small>'+(m.series?m.kind+'　':'')+(m.progress?Math.ceil(m.len*(100-m.progress)/100)+'m left':m.year+'　'+(m.len?dur(m.len):m.kind))+'</small></div>'}
 function rail(title,ids){if(!ids.length)return '';return '<div class=line><h2>'+esc(title)+'</h2>'+(ids.length>2?btn('chevron-left','Previous','slide(this,-1)')+btn('chevron-right','Next','slide(this,1)'):'')+'</div><div class=rail>'+ids.map(tile).join('')+'</div>'}
 function slide(el,n){let r=el.parentElement.nextElementSibling;r.scrollTo({left:n>0&&r.scrollLeft+r.clientWidth>=r.scrollWidth-3?0:n<0&&r.scrollLeft<2?r.scrollWidth:r.scrollLeft+n*r.clientWidth*.8,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'})}
 function button(t,a,n='',pri=false){return '<button class="pill '+(pri?'primary':'')+'" onclick="'+a+'">'+(n?icon(n):'')+t+'</button>'}
+const shows={"0": [{"n": "Good News About Hell", "s": 1, "e": 1, "len": 57, "src": "https://static.tvmaze.com/uploads/images/medium_landscape/396/991497.jpg", "url": "https://www.tvmaze.com/episodes/2238231/severance-1x01-good-news-about-hell"}, {"n": "Half Loop", "s": 1, "e": 2, "len": 53, "src": "https://static.tvmaze.com/uploads/images/medium_landscape/396/991498.jpg", "url": "https://www.tvmaze.com/episodes/2238339/severance-1x02-half-loop"}, {"n": "In Perpetuity", "s": 1, "e": 3, "len": 56, "src": "https://static.tvmaze.com/uploads/images/medium_landscape/396/991499.jpg", "url": "https://www.tvmaze.com/episodes/2238340/severance-1x03-in-perpetuity"}, {"n": "The You You Are", "s": 1, "e": 4, "len": 46, "src": "https://static.tvmaze.com/uploads/images/medium_landscape/398/996068.jpg", "url": "https://www.tvmaze.com/episodes/2257189/severance-1x04-the-you-you-are"}, {"n": "The Grim Barbarity of Optics and Design", "s": 1, "e": 5, "len": 43, "src": "https://static.tvmaze.com/uploads/images/medium_landscape/398/996070.jpg", "url": "https://www.tvmaze.com/episodes/2257190/severance-1x05-the-grim-barbarity-of-optics-and-design"}, {"n": "Hide and Seek", "s": 1, "e": 6, "len": 40, "src": "https://static.tvmaze.com/uploads/images/medium_landscape/400/1000620.jpg", "url": "https://www.tvmaze.com/episodes/2292925/severance-1x06-hide-and-seek"}, {"n": "Defiant Jazz", "s": 1, "e": 7, "len": 49, "src": "https://static.tvmaze.com/uploads/images/medium_landscape/400/1000621.jpg", "url": "https://www.tvmaze.com/episodes/2297221/severance-1x07-defiant-jazz"}, {"n": "What's for Dinner?", "s": 1, "e": 8, "len": 46, "src": "https://static.tvmaze.com/uploads/images/medium_landscape/402/1006127.jpg", "url": "https://www.tvmaze.com/episodes/2301245/severance-1x08-whats-for-dinner"}, {"n": "The We We Are", "s": 1, "e": 9, "len": 40, "src": "https://static.tvmaze.com/uploads/images/medium_landscape/403/1008751.jpg", "url": "https://www.tvmaze.com/episodes/2302265/severance-1x09-the-we-we-are"}, {"n": "Hello, Ms. Cobel", "s": 2, "e": 1, "len": 48, "src": "https://static.tvmaze.com/uploads/images/medium_landscape/552/1381306.jpg", "url": "https://www.tvmaze.com/episodes/2939679/severance-2x01-hello-ms-cobel"}, {"n": "Goodbye, Mrs. Selvig", "s": 2, "e": 2, "len": 46, "src": "https://static.tvmaze.com/uploads/images/medium_landscape/552/1381307.jpg", "url": "https://www.tvmaze.com/episodes/2939702/severance-2x02-goodbye-mrs-selvig"}, {"n": "Who Is Alive?", "s": 2, "e": 3, "len": 53, "src": "https://static.tvmaze.com/uploads/images/medium_landscape/553/1384260.jpg", "url": "https://www.tvmaze.com/episodes/2939703/severance-2x03-who-is-alive"}, {"n": "Woe's Hollow", "s": 2, "e": 4, "len": 50, "src": "https://static.tvmaze.com/uploads/images/medium_landscape/555/1387724.jpg", "url": "https://www.tvmaze.com/episodes/2939704/severance-2x04-woes-hollow"}, {"n": "Trojan's Horse", "s": 2, "e": 5, "len": 46, "src": "https://static.tvmaze.com/uploads/images/medium_landscape/555/1387573.jpg", "url": "https://www.tvmaze.com/episodes/2939705/severance-2x05-trojans-horse"}, {"n": "Attila", "s": 2, "e": 6, "len": 48, "src": "https://static.tvmaze.com/uploads/images/medium_landscape/556/1392077.jpg", "url": "https://www.tvmaze.com/episodes/2939706/severance-2x06-attila"}, {"n": "Chikhai Bardo", "s": 2, "e": 7, "len": 50, "src": "https://static.tvmaze.com/uploads/images/medium_landscape/556/1392078.jpg", "url": "https://www.tvmaze.com/episodes/2939707/severance-2x07-chikhai-bardo"}, {"n": "Sweet Vitriol", "s": 2, "e": 8, "len": 37, "src": "https://static.tvmaze.com/uploads/images/medium_landscape/558/1396933.jpg", "url": "https://www.tvmaze.com/episodes/2939708/severance-2x08-sweet-vitriol"}, {"n": "The After Hours", "s": 2, "e": 9, "len": 44, "src": "https://static.tvmaze.com/uploads/images/medium_landscape/558/1396934.jpg", "url": "https://www.tvmaze.com/episodes/2939709/severance-2x09-the-after-hours"}, {"n": "Cold Harbor", "s": 2, "e": 10, "len": 75, "src": "https://static.tvmaze.com/uploads/images/medium_landscape/559/1398936.jpg", "url": "https://www.tvmaze.com/episodes/2939710/severance-2x10-cold-harbor"}], "2": [{"n": "System", "s": 1, "e": 1, "len": 28, "src": "https://static.tvmaze.com/uploads/images/medium_landscape/413/1034362.jpg", "url": "https://www.tvmaze.com/episodes/2328025/the-bear-1x01-system"}, {"n": "Hands", "s": 1, "e": 2, "len": 31, "src": "https://static.tvmaze.com/uploads/images/medium_landscape/465/1164943.jpg", "url": "https://www.tvmaze.com/episodes/2328026/the-bear-1x02-hands"}, {"n": "Brigade", "s": 1, "e": 3, "len": 29, "src": "https://static.tvmaze.com/uploads/images/medium_landscape/465/1164944.jpg", "url": "https://www.tvmaze.com/episodes/2328027/the-bear-1x03-brigade"}, {"n": "Dogs", "s": 1, "e": 4, "len": 30, "src": "https://static.tvmaze.com/uploads/images/medium_landscape/465/1164945.jpg", "url": "https://www.tvmaze.com/episodes/2328028/the-bear-1x04-dogs"}, {"n": "Sheridan", "s": 1, "e": 5, "len": 25, "src": "https://static.tvmaze.com/uploads/images/medium_landscape/465/1164946.jpg", "url": "https://www.tvmaze.com/episodes/2328029/the-bear-1x05-sheridan"}, {"n": "Ceres", "s": 1, "e": 6, "len": 31, "src": "https://static.tvmaze.com/uploads/images/medium_landscape/465/1164947.jpg", "url": "https://www.tvmaze.com/episodes/2328030/the-bear-1x06-ceres"}, {"n": "Review", "s": 1, "e": 7, "len": 20, "src": "https://static.tvmaze.com/uploads/images/medium_landscape/465/1164948.jpg", "url": "https://www.tvmaze.com/episodes/2328031/the-bear-1x07-review"}, {"n": "Braciole", "s": 1, "e": 8, "len": 48, "src": "https://static.tvmaze.com/uploads/images/medium_landscape/465/1164949.jpg", "url": "https://www.tvmaze.com/episodes/2328032/the-bear-1x08-braciole"}, {"n": "Beef", "s": 2, "e": 1, "len": 29, "src": "https://static.tvmaze.com/uploads/images/medium_landscape/465/1164933.jpg", "url": "https://www.tvmaze.com/episodes/2544237/the-bear-2x01-beef"}, {"n": "Pasta", "s": 2, "e": 2, "len": 30, "src": "https://static.tvmaze.com/uploads/images/medium_landscape/465/1162969.jpg", "url": "https://www.tvmaze.com/episodes/2570357/the-bear-2x02-pasta"}, {"n": "Sundae", "s": 2, "e": 3, "len": 26, "src": "https://static.tvmaze.com/uploads/images/medium_landscape/465/1164935.jpg", "url": "https://www.tvmaze.com/episodes/2570358/the-bear-2x03-sundae"}, {"n": "Honeydew", "s": 2, "e": 4, "len": 30, "src": "https://static.tvmaze.com/uploads/images/medium_landscape/465/1164936.jpg", "url": "https://www.tvmaze.com/episodes/2570359/the-bear-2x04-honeydew"}, {"n": "Pop", "s": 2, "e": 5, "len": 33, "src": "https://static.tvmaze.com/uploads/images/medium_landscape/465/1164937.jpg", "url": "https://www.tvmaze.com/episodes/2570360/the-bear-2x05-pop"}, {"n": "Fishes", "s": 2, "e": 6, "len": 66, "src": "https://static.tvmaze.com/uploads/images/medium_landscape/465/1164938.jpg", "url": "https://www.tvmaze.com/episodes/2570361/the-bear-2x06-fishes"}, {"n": "Forks", "s": 2, "e": 7, "len": 35, "src": "https://static.tvmaze.com/uploads/images/medium_landscape/465/1164939.jpg", "url": "https://www.tvmaze.com/episodes/2570362/the-bear-2x07-forks"}, {"n": "Bolognese", "s": 2, "e": 8, "len": 32, "src": "https://static.tvmaze.com/uploads/images/medium_landscape/465/1164942.jpg", "url": "https://www.tvmaze.com/episodes/2570363/the-bear-2x08-bolognese"}, {"n": "Omelette", "s": 2, "e": 9, "len": 39, "src": "https://static.tvmaze.com/uploads/images/medium_landscape/465/1164940.jpg", "url": "https://www.tvmaze.com/episodes/2570364/the-bear-2x09-omelette"}, {"n": "The Bear", "s": 2, "e": 10, "len": 41, "src": "https://static.tvmaze.com/uploads/images/medium_landscape/465/1164941.jpg", "url": "https://www.tvmaze.com/episodes/2570365/the-bear-2x10-the-bear"}], "5": [{"n": "Anjin", "s": 1, "e": 1, "len": 70, "src": "https://static.tvmaze.com/uploads/images/medium_landscape/506/1265151.jpg", "url": "https://www.tvmaze.com/episodes/2697955/shogun-1x01-anjin"}, {"n": "Servants of Two Masters", "s": 1, "e": 2, "len": 58, "src": "https://static.tvmaze.com/uploads/images/medium_landscape/506/1265154.jpg", "url": "https://www.tvmaze.com/episodes/2697956/shogun-1x02-servants-of-two-masters"}, {"n": "Tomorrow Is Tomorrow", "s": 1, "e": 3, "len": 53, "src": "https://static.tvmaze.com/uploads/images/medium_landscape/507/1268012.jpg", "url": "https://www.tvmaze.com/episodes/2765866/shogun-1x03-tomorrow-is-tomorrow"}, {"n": "The Eightfold Fence", "s": 1, "e": 4, "len": 56, "src": "https://static.tvmaze.com/uploads/images/medium_landscape/508/1270601.jpg", "url": "https://www.tvmaze.com/episodes/2768264/shogun-1x04-the-eightfold-fence"}, {"n": "Broken to the Fist", "s": 1, "e": 5, "len": 57, "src": "https://static.tvmaze.com/uploads/images/medium_landscape/509/1272544.jpg", "url": "https://www.tvmaze.com/episodes/2768265/shogun-1x05-broken-to-the-fist"}, {"n": "Ladies of the Willow World", "s": 1, "e": 6, "len": 57, "src": "https://static.tvmaze.com/uploads/images/medium_landscape/509/1274971.jpg", "url": "https://www.tvmaze.com/episodes/2768266/shogun-1x06-ladies-of-the-willow-world"}, {"n": "A Stick of Time", "s": 1, "e": 7, "len": 54, "src": "https://static.tvmaze.com/uploads/images/medium_landscape/510/1276705.jpg", "url": "https://www.tvmaze.com/episodes/2786509/shogun-1x07-a-stick-of-time"}, {"n": "The Abyss of Life", "s": 1, "e": 8, "len": 58, "src": "https://static.tvmaze.com/uploads/images/medium_landscape/512/1281516.jpg", "url": "https://www.tvmaze.com/episodes/2786510/shogun-1x08-the-abyss-of-life"}, {"n": "Crimson Sky", "s": 1, "e": 9, "len": 60, "src": "https://static.tvmaze.com/uploads/images/medium_landscape/513/1284021.jpg", "url": "https://www.tvmaze.com/episodes/2786511/shogun-1x09-crimson-sky"}, {"n": "A Dream of a Dream", "s": 1, "e": 10, "len": 62, "src": "https://static.tvmaze.com/uploads/images/medium_landscape/514/1286847.jpg", "url": "https://www.tvmaze.com/episodes/2786512/shogun-1x10-a-dream-of-a-dream"}], "9": [{"n": "When You're Lost in the Darkness", "s": 1, "e": 1, "len": 85, "src": "https://static.tvmaze.com/uploads/images/medium_landscape/442/1106184.jpg", "url": "https://www.tvmaze.com/episodes/2423934/the-last-of-us-1x01-when-youre-lost-in-the-darkness"}, {"n": "Infected", "s": 1, "e": 2, "len": 56, "src": "https://static.tvmaze.com/uploads/images/medium_landscape/443/1108478.jpg", "url": "https://www.tvmaze.com/episodes/2446254/the-last-of-us-1x02-infected"}, {"n": "Long, Long Time", "s": 1, "e": 3, "len": 81, "src": "https://static.tvmaze.com/uploads/images/medium_landscape/444/1110064.jpg", "url": "https://www.tvmaze.com/episodes/2446255/the-last-of-us-1x03-long-long-time"}, {"n": "Please Hold to My Hand", "s": 1, "e": 4, "len": 50, "src": "https://static.tvmaze.com/uploads/images/medium_landscape/445/1112976.jpg", "url": "https://www.tvmaze.com/episodes/2446256/the-last-of-us-1x04-please-hold-to-my-hand"}, {"n": "Endure and Survive", "s": 1, "e": 5, "len": 61, "src": "https://static.tvmaze.com/uploads/images/medium_landscape/446/1115609.jpg", "url": "https://www.tvmaze.com/episodes/2446257/the-last-of-us-1x05-endure-and-survive"}, {"n": "Kin", "s": 1, "e": 6, "len": 62, "src": "https://static.tvmaze.com/uploads/images/medium_landscape/447/1119599.jpg", "url": "https://www.tvmaze.com/episodes/2446258/the-last-of-us-1x06-kin"}, {"n": "Left Behind", "s": 1, "e": 7, "len": 60, "src": "https://static.tvmaze.com/uploads/images/medium_landscape/449/1122808.jpg", "url": "https://www.tvmaze.com/episodes/2446259/the-last-of-us-1x07-left-behind"}, {"n": "When We Are in Need", "s": 1, "e": 8, "len": 60, "src": "https://static.tvmaze.com/uploads/images/medium_landscape/450/1125534.jpg", "url": "https://www.tvmaze.com/episodes/2446261/the-last-of-us-1x08-when-we-are-in-need"}, {"n": "Look for the Light", "s": 1, "e": 9, "len": 46, "src": "https://static.tvmaze.com/uploads/images/medium_landscape/451/1128834.jpg", "url": "https://www.tvmaze.com/episodes/2446262/the-last-of-us-1x09-look-for-the-light"}, {"n": "Future Days", "s": 2, "e": 1, "len": 62, "src": "https://static.tvmaze.com/uploads/images/medium_landscape/563/1409452.jpg", "url": "https://www.tvmaze.com/episodes/3153037/the-last-of-us-2x01-future-days"}, {"n": "Through the Valley", "s": 2, "e": 2, "len": 60, "src": "https://static.tvmaze.com/uploads/images/medium_landscape/567/1417701.jpg", "url": "https://www.tvmaze.com/episodes/3153907/the-last-of-us-2x02-through-the-valley"}, {"n": "The Path", "s": 2, "e": 3, "len": 60, "src": "https://static.tvmaze.com/uploads/images/medium_landscape/567/1417702.jpg", "url": "https://www.tvmaze.com/episodes/3153908/the-last-of-us-2x03-the-path"}, {"n": "Day One", "s": 2, "e": 4, "len": 60, "src": "https://static.tvmaze.com/uploads/images/medium_landscape/568/1420124.jpg", "url": "https://www.tvmaze.com/episodes/3153909/the-last-of-us-2x04-day-one"}, {"n": "Feel Her Love", "s": 2, "e": 5, "len": 50, "src": "https://static.tvmaze.com/uploads/images/medium_landscape/568/1420900.jpg", "url": "https://www.tvmaze.com/episodes/3153910/the-last-of-us-2x05-feel-her-love"}, {"n": "The Price", "s": 2, "e": 6, "len": 60, "src": "https://static.tvmaze.com/uploads/images/medium_landscape/569/1423340.jpg", "url": "https://www.tvmaze.com/episodes/3153911/the-last-of-us-2x06-the-price"}, {"n": "Convergence", "s": 2, "e": 7, "len": 55, "src": "https://static.tvmaze.com/uploads/images/medium_landscape/571/1427631.jpg", "url": "https://www.tvmaze.com/episodes/3153912/the-last-of-us-2x07-convergence"}]},screening=[10,12,7,13],series=[0,2,5,9]
+let film=0,limit=0,serial=0,season=1,mix=0,folderIndex=-1,group=0,order=0
+const days=['Today','Yesterday','Last week'],dayOf={2:0,3:0,4:1,5:1,6:2,0:2}
+lists=[{name:'After midnight',ids:[11,7,10,0,9]},{name:'A slower Sunday',ids:[8,6,1,13]},{name:'Elsewhere',ids:[12,3,15,4]}]
+saved=[15,6,7,12,8,11,4,13,2]
+const artStack=(ids,cls='mixart')=>'<div class="'+cls+'">'+ids.filter(i=>media[i].img).slice(0,cls==='strips'?4:3).map(i=>'<img alt="" src="'+media[i].img+'">').join('')+'</div>'
+const titleBar=(name,actions='')=>'<div class=topline><h1>'+esc(name)+'</h1>'+actions+'</div>'
+const select=(opts,val,action,name)=>'<select aria-label="'+name+'" onchange="'+action+';render()">'+opts.map(([i,t])=>'<option value="'+i+'" '+(i==val?'selected':'')+'>'+esc(t)+'</option>').join('')+'</select>'
+const grid=ids=>'<div class=grid>'+ids.map(tile).join('')+'</div>'
+const blanks=(name,act)=>'<div class=empty><h2>'+name+'</h2><p></p>'+act+'</div>'
+const tabs=(items,key,action)=>'<div class=tabs>'+items.map(([id,t])=>'<button class="'+(key===id?'chosen':'')+'" onclick="'+action+'='+id+';render()">'+t+'</button>').join('')+'</div>'
+const savedBtn=i=>btn(saved.includes(i)?'bookmark-check':'bookmark',saved.includes(i)?'Remove from My List':'Save to My List','toggle(saved,'+i+');render()')
+function movies(){
+ let ids=all().filter(i=>!media[i].series&&(!limit||media[i].len&&media[i].len<=limit))
+ if(order)ids.sort((a,b)=>order===1?media[a].name.localeCompare(media[b].name):media[a].len-media[b].len)
+ let i=screening[film],m=media[i]
+ return (limit?'':'<div class="marquee '+(i===10?'red':'')+'"><img src="'+m.img+'"><h1>'+(i===10?'<span>THE</span>BATMAN':m.name)+'</h1><div>'+m.year+'　'+dur(m.len)+'　'+m.kind+'</div><p>'+m.desc+'</p><div class=row>'+button('Play','play('+i+')','play')+savedBtn(i)+btn('info','More info','detail('+i+')')+'</div><div class=flick><small>0'+(film+1)+' / 04</small>'+btn('arrow-left','Previous film','film=(film+3)%4;render()')+btn('arrow-right','Next film','film=(film+1)%4;render()')+'</div></div>')+
+ '<div style="margin-top:24px">'+titleBar('Movies',select([[0,'Any runtime'],[100,'Up to 1h 40m'],[120,'Up to 2h'],[150,'Up to 2h 30m'] ],limit,'limit=+this.value','Runtime')+select([[0,'Recently added'],[1,'A–Z'],[2,'Shortest first']],order,'order=+this.value','Sort'))+'</div>'+grid(ids)
+}
+function episode(i,j){
+ let m=media[i],e=shows[i][j]
+ if(m.kind!==code(e)){shows[i][current(i)].progress=m.progress;m.progress=e.progress||0}
+ m.kind=code(e);m.len=e.len;m.ep=j;m.desc=e.n;play(i)
+}
+function code(e){return 'S'+e.s+' E'+e.e}
+function current(i){return shows[i].findIndex(e=>code(e)===media[i].kind)}
+function tv(){
+ let i=serial,m=media[i],eps=shows[i],at=current(i),ep=eps[at]
+ return '<div class=seriesbox>'+tabs(series.map(n=>[n,'<img alt="" src="'+media[n].img+'">'+media[n].name]),i,'season=1;serial')+
+ '<div class="marquee tv '+(!i?'zero':'')+'"><img src="'+m.img+'"><h1>'+m.name+'</h1><p>'+m.kind+'　'+esc(ep.n)+'</p><div class=row>'+button(m.progress?'Resume':'Play','episode('+i+','+at+')','play')+savedBtn(i)+btn('info','Details','detail('+i+')')+'</div></div><div style="margin-top:22px">'+titleBar('Episodes',select([...new Set(eps.map(e=>e.s))].map(n=>[n,'Season '+n]),season,'season=+this.value','Season'))+'</div><div class=episodes>'+eps.map((e,j)=>{
+ let pct=at===j?m.progress:e.progress||0
+ return e.s!==season?'':'<div class=tile><div class="cover '+(at===j?'current':'')+'"><img alt="" src="'+(e.src||m.img)+'"><span class=epnum>'+String(e.e).padStart(2,'0')+'</span><button class=hit aria-label="Play episode '+e.e+'" onclick="episode('+i+','+j+')"></button>'+(pct?'<div class=track><i style="width:'+pct+'%"></i></div>':'')+'</div><b>'+esc(e.n)+'</b><small>'+e.len+' min</small></div>'
+ }).join('')+'</div></div>'
+}
+function track(i,index,mode){
+ let m=media[i],l=lists[mix]
+ return '<div class=tr>'+(mode==='mix'?'<span class=num>'+String(index+1).padStart(2,'0')+'</span>':'')+'<button class=thumb aria-label="Play '+esc(m.name)+'" onclick="play('+i+')">'+(m.img?'<img alt="" src="'+m.img+'">':'')+icon('play')+(m.progress?'<div class=track><i style="width:'+m.progress+'%"></i></div>':'')+'</button><button class=grow onclick="detail('+i+')"><strong>'+esc(m.name)+'</strong><small>'+esc(m.kind)+'　'+esc(m.year)+'</small></button><span class=mut>'+(m.progress&&mode==='history'?Math.ceil(m.len*(1-m.progress/100))+'m left':dur(m.len))+'</span>'+(mode==='mix'?(index?btn('arrow-up','Move up','move('+index+',-1)'):'')+(index<l.ids.length-1?btn('arrow-down','Move down','move('+index+',1)'):'')+btn('minus','Remove from playlist','lists[mix].ids.splice('+index+',1);render()'):btn('list-plus','Add to playlist','pick('+i+')')+btn('x','Remove from history','toggle(historyIds,'+i+');render()'))+'</div>'
+}
+function move(j,d){let a=lists[mix].ids;a.splice(j+d,0,a.splice(j,1)[0]);render()}
+function mixes(){
+ let l=lists[mix],ids=l.ids
+ return titleBar('Playlists',button('New playlist','newList(-1)','plus'))+tabs(lists.map((x,j)=>[j,esc(x.name)]),mix,'mix')+(ids.length?'<div class=mix>'+artStack(ids)+'<div><h1>'+esc(l.name)+'</h1><div class=row>'+button('Play','runMix()','play')+btn('shuffle','Shuffle order','shuffleMix()')+'<span>'+ids.length+' titles　'+dur(ids.reduce((s,i)=>s+media[i].len,0))+'</span></div></div></div><div style="margin-top:16px">'+ids.map((i,j)=>track(i,j,'mix')).join('')+'</div>':blanks('Add your first title',button('Browse movies',"go('Movies')")))
+}
+let queue=[]
+function runMix(){let [i,...next]=lists[mix].ids;queue=autoNext?next:[];play(i)}
+function shuffleMix(){let a=lists[mix].ids;for(let j=a.length-1;j>0;j--){let k=Math.floor(Math.random()*(j+1));[a[j],a[k]]=[a[k],a[j]]}render()}
+function libraryPage(){
+ if(page==='Movies')return movies()
+ if(page==='TV Shows')return tv()
+ if(page==='Playlists')return mixes()
+ if(page==='History')return titleBar('History')+(historyIds.length?days.map((d,n)=>{let ids=historyIds.filter(i=>dayOf[i]===n);return ids.length?'<div class=log><h2>'+d+'</h2><div>'+ids.map((i,j)=>track(i,j,'history')).join('')+'</div></div>':''}).join(''):blanks('No viewing history',button('Browse home',"go('Home')")))
+ if(page==='My List'){
+ let ids=saved.filter(i=>!group||media[i].series===(group===2))
+ return titleBar('My List',tabs([[0,'All'],[1,'Movies'],[2,'TV Shows']],group,'group'))+(ids.length?'<div class=savedgrid>'+ids.map(tile).join('')+'</div>':blanks('Nothing saved here yet',button('Browse home',"go('Home')")))
+ }
+ let names=[...new Set(media.map(m=>m.folder))],contents=n=>all().filter(i=>media[i].folder===n)
+ return titleBar('Folders',button('Open folder',"$('#folder').click()",'folder-open'))+(folderIndex<0?'<div class=foldergrid>'+names.map((n,j)=>'<button class=foldercard onclick="folderIndex='+j+';render()">'+artStack(contents(n),'strips')+'<div class=row>'+icon('folder')+'<strong class=grow>'+esc(n)+'</strong>'+contents(n).length+icon('chevron-right')+'</div></button>').join('')+'</div>'+rail('Recently opened',historyIds):'<div class=row>'+btn('arrow-left','Back to folders','folderIndex=-1;render()')+'<h2>'+esc(names[folderIndex])+'</h2></div>'+grid(contents(names[folderIndex])))
+}
+function picker(i){
+ modal('Add to playlist','<p>'+esc(media[i].name)+'</p><div class=pickgrid>'+lists.map((l,j)=>'<button class=mix onclick="toggle(lists['+j+'].ids,'+i+');render();picker('+i+')">'+artStack(l.ids)+esc(l.name)+icon(l.ids.includes(i)?'check-circle':'plus')+'</button>').join('')+'</div><div class=row>'+button('New playlist','newList('+i+')','plus')+'<div class=grow></div>'+button('Done','dlg.close()', '',true)+'</div>')
+}
+let speed=1,autoNext=true
+function looks(dark){
+ let active=dark!==document.body.classList.contains('light')
+ return '<button onclick="document.body.classList.toggle(\'light\','+!dark+');chrome();settings()"><div class="miniature '+(dark?'':'day')+'">'+[15,0,1].map(i=>'<img alt="" src="'+media[i].img+'">').join('')+'</div><b>'+(dark?'Dark':'Light')+(active?icon('check'):'')+'</b></button>'
+}
+function preferences(){
+ modal('Settings','<div class=looks>'+looks(true)+looks(false)+'</div><div class=tune>Playback speed'+select([.75,1,1.25,1.5,2].map(x=>[x,x+'×']),speed,'speed=+this.value;v.playbackRate=speed','Speed')+'</div><div class=tune>Volume<input aria-label="Default volume" type=range min=0 max=1 step=.01 value="'+v.volume+'" oninput="v.volume=+this.value"></div><div class=tune>Play next in playlist'+select([[1,'Automatically'],[0,'Stop after each title']],Number(autoNext),'autoNext=!!+this.value','Autoplay')+'</div>'+opt('folder','Add a source','sources()')+opt('info','About this preview','about()'))
+}
+
 function render(){
  let term=q.value.trim().toLowerCase(),html='',ids=all()
  if(term){ids=ids.filter(i=>[media[i].name,media[i].folder,media[i].kind].join(' ').toLowerCase().includes(term))}
  if(!term&&page==='Home'){
  html='<div class=hero><div class="feature cover">'+art(15)+logo+'<small>PART TWO</small><div class=row>'+button('Play','play(15)','play')+'<button class="pill glass" onclick="detail(15)">'+icon('info')+'More info</button></div></div>'+[0,1].map(i=>'<div class="minor cover">'+art(i)+'<strong>'+media[i].name+'</strong>'+btn('play','Play '+media[i].name,'play('+i+')')+'</div>').join('')+'</div>'+rail('Continue watching',historyIds.filter(i=>media[i].progress>0))+rail('Recently added',[...ids.filter(i=>i>15),10,8,12,11,13,7,9,14])+rail('My list',saved)
- }else if(!term&&page==='Folders'){
- html='<h1>Folders</h1>'+button('Open folder',"$('#folder').click()",'folder-open')+[...new Set(ids.map(i=>media[i].folder))].map(t=>rail(t,ids.filter(i=>media[i].folder===t))).join('')
- }else if(!term&&page==='Playlists'){
- html='<h1>Playlists</h1>'+button('New playlist','newList(-1)','plus')+lists.map(l=>rail(l.name,l.ids)||'<h2 style="margin-top:24px">'+esc(l.name)+'</h2><p>Open a title to add it here.</p>').join('')
- }else{
- if(!term)ids=page==='History'?historyIds:page==='My List'?saved:ids.filter(i=>media[i].series===(page==='TV Shows'))
- html='<h1>'+(term?'Search results':page)+'</h1><div class=grid>'+ids.map(tile).join('')+'</div>'+(!ids.length?'<p>'+(term?'No matches. Try another title.':'No titles here yet.')+'</p>'+button('Browse home',"go('Home')"):'')
- }
+ }else if(!term){html=libraryPage()}else{html='<h1>Search results</h1>'+(ids.length?grid(ids):blanks('No matches',button('Clear search','go(page)')))}
  c.innerHTML=html;chrome()
 }
 q.oninput=()=>{main.scrollTop=0;render()}
@@ -139,10 +282,10 @@ function toggle(arr,i){if(arr.includes(i))arr.splice(arr.indexOf(i),1);else arr.
 function save(i){toggle(saved,i);render();detail(i);toast(saved.includes(i)?'Saved to My List':'Removed from My List')}
 function modal(title,body){dlg.innerHTML=btn('x','Close','dlg.close()')+'<h2>'+title+'</h2>'+body;if(!dlg.open)dlg.showModal();paint()}
 function opt(n,t,a){return '<button class=list onclick="'+a+'">'+icon(n)+'<span>'+esc(t)+'</span>'+icon('chevron-right')+'</button>'}
-function pick(i){modal('Add to playlist',lists.map((l,j)=>opt(l.ids.includes(i)?'check':'list-video',l.name,'toggle(lists['+j+'].ids,'+i+');render();pick('+i+')')).join('')+opt('plus','New playlist','newList('+i+')'))}
-function newList(i){modal('New playlist','<form><input required placeholder="Playlist name" maxlength=45>'+button('Create','', 'plus',true)+'</form>');$('form').onsubmit=e=>{e.preventDefault();let n=$('form input').value.trim();if(!n)return;lists.push({name:n,ids:i<0?[]:[i]});dlg.close();render();toast('Playlist created')}}
-function settings(){modal('Settings',opt('sun','Switch theme','theme()')+opt('folder','Add a source','sources()')+opt('info','About this preview','about()'))}
-function about(){modal('About tonton','<p>Interactive design preview. Sample films use still images and simulated playback. Select a video to test real playback. Changes last for this session.</p>')}
+function pick(i){picker(i)}
+function newList(i){modal('New playlist','<form><input required placeholder="Playlist name" maxlength=45>'+button('Create','', 'plus',true)+'</form>');$('form').onsubmit=e=>{e.preventDefault();let n=$('form input').value.trim();if(!n)return;lists.push({name:n,ids:i<0?[]:[i]});mix=lists.length-1;dlg.close();render();toast('Playlist created')}}
+function settings(){preferences()}
+function about(){modal('About tonton','<p>Interactive design preview. Sample films use still images and simulated playback. Select a video to test real playback. Changes last for this session.</p><p>Episode data and stills from <a style="color:inherit" href="https://www.tvmaze.com/" target="_blank">TVmaze</a>. Episode data licensed under CC BY-SA.</p>')}
 function sources(){modal('Add video',opt('file-video','Local files',"$('#files').click()")+opt('folder','Open folder',"$('#folder').click()")+opt('link','Stream URL','stream()')+opt('send','Telegram','telegram()'))}
 function previewTG(){dlg.close();modal("Saved Messages", [0,4,8].map(i=>opt("film",media[i].name,"dlg.close();detail("+i+")")).join(""))}
 function telegram(){modal('Telegram','<p>Preview only. No account is connected.</p>'+opt('bookmark','Saved Messages preview',"previewTG()"))}
@@ -160,22 +303,24 @@ let pos=0,total=0,running=false
 function time(t){return [Math.floor(t/3600),Math.floor(t/60)%60,Math.floor(t%60)].map(n=>String(n).padStart(2,'0')).join(':')}
 function wake(){clearTimeout(idle);p.classList.remove('idle');if(running)idle=setTimeout(()=>p.classList.add('idle'),3500)}
 function play(i){
- playing=i;let m=media[i];p.hidden=false;v.poster=m.img||'';total=m.len*60;pos=total*m.progress/100
- $('.top').innerHTML=btn('arrow-left','Back','stopVideo()')+'<h2>'+esc(m.name)+'</h2>'
+ playing=i;let m=media[i];p.hidden=false;v.poster=m.series?(shows[i][current(i)]?.src||m.img):m.img||'';total=m.len*60;pos=total*m.progress/100
+ $('.top').innerHTML=btn('arrow-left','Back','stopVideo()')+'<h2>'+esc(m.name)+(m.series?'　'+m.kind:'')+'</h2>'
  $('.controls').innerHTML='<div class=row><span id=elapsed></span><input type=range id=seek aria-label="Seek" min=0 max=1000 value=0 oninput="jump(total*this.value/1000)"><span id=end></span></div><div class=row>'+btn('rotate-ccw','Back 10 seconds','jump(pos-10)')+'<span id=pp></span>'+btn('rotate-cw','Forward 10 seconds','jump(pos+10)')+'<span id=mute></span><input type=range id=vol aria-label="Volume" min=0 max=1 step=.01 style="max-width:110px" value="'+v.volume+'" oninput="v.volume=+this.value;v.muted=false;controls()"><div class=grow></div>'+btn('list-video','Playlist','pick('+i+')')+btn('maximize','Fullscreen','full()')+'</div>'
- if(m.src){v.onloadedmetadata=()=>{if(isFinite(v.duration)){total=v.duration;m.len=total/60;jump(total*m.progress/100)}};v.src=m.src;v.play().catch(()=>toast('Cannot play this format or URL'))}
+ if(m.src){v.onloadedmetadata=()=>{if(isFinite(v.duration)){total=v.duration;m.len=total/60;jump(total*m.progress/100)}};v.src=m.src;v.playbackRate=speed;v.play().catch(()=>toast('Cannot play this format or URL'))}
  else toast('Still preview')
- running=true;historyIds=[i,...historyIds.filter(j=>j!==i)];controls();update();wake()
+ running=true;dayOf[i]=0;historyIds=[i,...historyIds.filter(j=>j!==i)];controls();update();wake()
 }
 function controls(){if(playing<0)return;$('#pp').innerHTML=btn(running?'pause':'play',running?'Pause':'Play','pauseVideo()');$('#mute').innerHTML=btn(v.muted?'volume-x':'volume-2','Toggle sound','v.muted=!v.muted;controls()');paint()}
 function jump(t){pos=Math.max(0,Math.min(t,total));if(media[playing].src&&v.readyState)v.currentTime=pos;update()}
 function update(){if(playing<0)return;$('#elapsed').textContent=time(pos);$('#end').textContent=time(total);$('#seek').value=total?pos/total*1000:0}
 function pauseVideo(){running=!running;if(pos>=total)jump(0);if(media[playing].src)running?v.play().catch(()=>toast('Unsupported video')):v.pause();controls();wake()}
 function full(){if(document.fullscreenElement)document.exitFullscreen();else p.requestFullscreen?.().catch(()=>toast('Fullscreen unavailable'))}
-function stopVideo(){if(playing<0)return;if(document.fullscreenElement)document.exitFullscreen();let m=media[playing];m.progress=total&&pos<total?pos/total*100:0;playing=-1;running=false;v.pause();v.removeAttribute('src');v.load();p.hidden=true;render();if(sel>=0)detail(sel)}
+function stopVideo(){if(playing<0)return;if(document.fullscreenElement)document.exitFullscreen();let m=media[playing];m.progress=total&&pos<total?pos/total*100:0;if(m.series){let e=shows[playing][current(playing)];if(e)e.progress=m.progress}
+ if(!m.progress&&total&&pos>=total&&queue.length){play(queue.shift());return}
+ queue=[];playing=-1;running=false;v.pause();v.removeAttribute('src');v.load();p.hidden=true;render();if(sel>=0)detail(sel)}
 v.onclick=pauseVideo;v.ondblclick=full;p.onpointermove=wake;p.onpointerdown=wake
 v.onerror=()=>{if(playing>=0){running=false;controls();wake()}}
-setInterval(()=>{if(playing<0||!running)return;pos=media[playing].src?v.currentTime:Math.min(total,pos+.25);if((total&&pos>=total)||v.ended){running=false;controls();wake()}update()},250)
+setInterval(()=>{if(playing<0||!running)return;pos=media[playing].src?v.currentTime:Math.min(total,pos+.25*speed);if((total&&pos>=total)||v.ended){if(queue.length){pos=total;stopVideo();return}running=false;controls();wake()}update()},250)
 document.onkeydown=e=>{if(dlg.open)return;if(e.key==='Escape'){if(playing>=0)stopVideo();else closePanel()}if(playing>=0&&e.target.tagName!=='INPUT'){if(e.code==='Space'){e.preventDefault();pauseVideo()}if(e.key==='ArrowRight')jump(pos+10);if(e.key==='ArrowLeft')jump(pos-10)}}
 render()
 </script></html>
