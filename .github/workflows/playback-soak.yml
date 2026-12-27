@@ -1,0 +1,44 @@
+name: Tonton development long soak
+on:
+  push:
+    branches: ['dev/playback-016']
+    paths:
+      - 'native/playback_long_soak_test.go'
+      - '.github/workflows/playback-soak.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: tonton-development-long-soak
+  cancel-in-progress: true
+jobs:
+  soak:
+    name: Debian 13 30-minute real playback stress
+    runs-on: ubuntu-24.04
+    container: debian:13-slim
+    timeout-minutes: 50
+    defaults:
+      run:
+        working-directory: native
+    steps:
+      - name: Runtime packages
+        working-directory: /
+        run: |
+          apt-get -o Acquire::Retries=2 update
+          apt-get install -y --no-install-recommends ca-certificates git ffmpeg libmpv2 libgtk-3-0t64 libepoxy0 libharfbuzz0b libx11-6 libxkbcommon0 libfontconfig1 libgl1 libegl1 libasound2t64 libpulse0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: native/go.mod
+          cache-dependency-path: native/go.sum
+          check-latest: false
+      - name: Wall-clock playback, actual frame markers and native teardown
+        env:
+          CGO_ENABLED: '0'
+          TONTON_SOAK_MINUTES: '30'
+          MPV_TEST: '1'
+          TONTON_MPV_RENDERER: sw
+          TONTON_MPV_NULL_AUDIO: '1'
+        run: go test -mod=readonly -count=1 -v -timeout 40m -run '^TestAdvancedLongSoak$' .

@@ -46,3 +46,11 @@ A same-named SRT or VTT is loaded automatically with a local video. Subtitle tim
 ## Development branch: experimental Advanced playback
 
 See [0.1.6 release gates](docs/0.1.6-GATES.md). The working 0.1.5 remains the stable package. Debian 13 users can install the distro `libmpv2` to evaluate the optional advanced engine in source builds. Select **Advanced (experimental)** under Settings → Playback; the existing system engine remains default. Advanced supports embedded track selection, direct local audio attachments and native styled subtitles. Debug diagnostics distinguish hardware decoding from the software rendering surface. Do not treat headless or null-audio testing as proof of physical playback.
+
+### Additional development controls
+
+Click the speed button to open playback tools. Advanced adds embedded chapters (Page Up/Down), A–B repeat with a minimum half-second range, and accurate frame stepping (comma/period). Unsupported controls stay hidden in System mode. Local conversion fallback exposes processed progress and cancellation, checks the original and completed output identity, and never replaces a player with an outdated result.
+
+Artwork is loaded in bounded background workers. The incremental library retains unavailable sources, and library settings keep a verified previous generation. Corruption or conflicting writes are reported without silently overwriting originals.
+
+For a **private, prerelease** Debian test package: `TONTON_DEV_VERSION=0.1.6~dev4 sh packaging/debian.sh`. This is not the stable 0.1.6 release; hardware and physical validation gates remain open. Dev CI extracts such a package in an isolated X11 desktop to check native window startup/exit.

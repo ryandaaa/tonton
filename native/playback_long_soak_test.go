@@ -97,14 +97,16 @@ func TestAdvancedLongSoak(t *testing.T) {
 		startPos := p.Position()
 		var pictures int
 		for time.Now().Before(steady) && time.Now().Before(deadline) {
-			tt.Advance(83 * time.Millisecond)
+			// Wall-clock soak samples actual frames four times per second.
+			// High-rate redraw throughput is measured separately.
+			tt.Advance(250 * time.Millisecond)
 			if a.p == nil || p.Err() != nil {
 				t.Fatalf("steady playback failed: %v / %s", p.Err(), a.notice)
 			}
 			if matrixMarker(tt) >= 0 {
 				pictures++
 			}
-			time.Sleep(75 * time.Millisecond)
+			time.Sleep(200 * time.Millisecond)
 		}
 		if time.Now().Before(deadline) && (pictures == 0 || p.Position() < startPos+4*time.Second) {
 			t.Fatalf("steady playback stalled at %v from %v, marker samples %d", p.Position(), startPos, pictures)

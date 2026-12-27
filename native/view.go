@@ -87,6 +87,7 @@ func (a *app) detail(k string) {
 func (a *app) view(c *ui.Context) {
 	a.pollStateWrites(c)
 	a.pollCompatibility(c)
+	a.pollTrack(c)
 	w, h := c.Size()
 	z := a.Zoom
 	if z < .75 || z > 2 {
@@ -537,14 +538,20 @@ func (s screen) overlay(t, w, h float32) {
 					item(l, func() { a.limit = n })
 				}
 			case "Audio & subtitles":
-				if a.trackCancel != nil {
-					item("Cancel audio preparation", a.cancelTrack)
+				if job := a.trackJob; a.trackJobCurrent(job) {
+					if job.ctx.Err() == nil {
+						item("Cancel audio preparation", a.requestTrackCancel)
+					} else {
+						s.txt("Canceling audio preparation…", 13).TextColor(s.mut)
+					}
 				}
 				if a.advanced() != nil {
 					item("Audio tracks", func() { a.popup("Audio track list", "", a.x, a.y) })
 					item("Subtitle tracks", func() { a.popup("Subtitle track list", "", a.x, a.y) })
-					item("Choose audio file…", a.switchAudio)
-				} else {
+					if a.trackJob == nil && a.compatibilityJob == nil {
+						item("Choose audio file…", a.switchAudio)
+					}
+				} else if a.trackJob == nil && a.compatibilityJob == nil {
 					item("Prepare custom audio copy…", a.switchAudio)
 				}
 				if a.externalAudioSelected() {
@@ -569,10 +576,14 @@ func (s screen) overlay(t, w, h float32) {
 				s.subtitleAppearanceMenu()
 			case "Playback information":
 				s.playbackDiagnosticMenu()
+			case "Playback tools":
+				s.transportMenu()
+			case "Chapters":
+				s.chapterMenu()
+			case "Loop range":
+				s.loopMenu()
 			case "Playback speed":
-				for _, r := range []float64{.75, 1, 1.25, 1.5, 2} {
-					item(fmt.Sprint(r, "×"), func() { a.Rate = r })
-				}
+				s.speedMenu()
 			case "Actions":
 				item("Play", func() { a.play(k) })
 				s.saveButton(k)
@@ -623,6 +634,7 @@ func (s screen) exit() {
 func (s screen) player() {
 	a, c, p := s.app, s.c, s.p
 	a.pollBackendNotice()
+	a.advancedShortcuts(c)
 	if e := p.Err(); e != nil {
 		a.failed(a.now, e)
 		s.exit()
@@ -795,12 +807,7 @@ func (s screen) player() {
 						a.save()
 					}
 					ui.Column(c).Grow(1)
-					s.btn(fmt.Sprint(a.Rate, "×"), func() {
-						rates := []float64{.75, 1, 1.25, 1.5, 2}
-						a.Rate = rates[(slices.Index(rates, a.Rate)+1)%len(rates)]
-						p.SetRate(a.Rate)
-						a.save()
-					})
+					s.btn(fmt.Sprint(a.Rate, "×"), func() { a.popup("Playback tools", "", s.w-435, h-390) })
 					s.btn("Audio & subtitles", func() { a.popup("Audio & subtitles", "", s.w-290, h-390) })
 					s.icon("Expand", func() { a.setFullscreen(!a.full) })
 				})

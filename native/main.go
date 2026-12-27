@@ -51,7 +51,7 @@ type app struct {
 	appStatePersistence
 	recoveryState
 	filter, retry, temp, pending  string
-	trackCancel                   context.CancelFunc
+	trackJob                      *audioPreparationJob
 	watchCancel                   context.CancelFunc
 	watchPending                  bool
 	libraryScan                   libraryScanState
@@ -130,6 +130,7 @@ func main() {
 		panic(e)
 	}
 	a.shutdownCompatibility()
+	a.shutdownTrack()
 	if a.watchCancel != nil {
 		a.watchCancel()
 		a.watchCancel = nil
@@ -231,6 +232,9 @@ func cmpStamp(x, y film) int {
 }
 func (a *app) play(k string) { a.openVideo(k, k) }
 func (a *app) openVideo(k, path string) bool {
+	return a.openVideoChecked(k, path, nil, nil, false)
+}
+func (a *app) openVideoChecked(k, path string, verify func() error, reject func(playbackPlayer), startPaused bool) bool {
 	if a.cancel != nil {
 		return false
 	}
@@ -242,6 +246,7 @@ func (a *app) openVideo(k, path string) bool {
 	}
 	remote := strings.HasPrefix(k, "https://") || strings.HasPrefix(k, "http://")
 	var hostname string
+	var source *mediaSourceIdentity
 	if remote {
 		u, err := url.Parse(k)
 		if err != nil || u.Hostname() == "" || u.User != nil || u.Scheme != "https" && u.Scheme != "http" {
@@ -262,6 +267,12 @@ func (a *app) openVideo(k, path string) bool {
 			}
 			return false
 		}
+		identity, err := captureMediaSource(k)
+		if err != nil {
+			a.notice = err.Error()
+			return false
+		}
+		source = &identity
 	}
 	// Both engines initially hold playback until the player surface or
 	// explicit Play() starts it. Keep the old player if creation fails.
@@ -277,11 +288,30 @@ func (a *app) openVideo(k, path string) bool {
 		}
 		return false
 	}
+	// The original source (and a conversion lease, if provided) must
+	// still be the validated files after candidate creation. Reject only
+	// the candidate, leaving the existing decoder and state intact.
+	var changed error
+	if source != nil {
+		changed = verifyMediaSources(*source)
+	}
+	if changed == nil && verify != nil {
+		changed = verify()
+	}
+	if changed != nil {
+		next.Close()
+		if reject != nil {
+			reject(next)
+		}
+		a.notice = changed.Error()
+		return false
+	}
 	// The new player owns its decoder now. Close the previous player only
 	// after the new engine has been successfully constructed.
 	a.stop()
 	a.retry, a.notice = "", ""
 	a.p = next
+	a.originalMedia = source
 	if remote {
 		k = ""
 		a.items[""] = film{Name: hostname}
@@ -292,7 +322,12 @@ func (a *app) openVideo(k, path string) bool {
 	a.last = a.motion
 	a.seek = 0
 	a.p.SetVolume(a.Volume)
-	a.p.Play()
+	if startPaused {
+		a.pausedOnLoad = true
+		a.p.Pause()
+	} else {
+		a.p.Play()
+	}
 	if k != "" && path == k {
 		if a.advanced() != nil {
 			a.pendingSidecar = k

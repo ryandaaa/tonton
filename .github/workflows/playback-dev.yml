@@ -22,7 +22,7 @@ jobs:
         working-directory: /
         run: |
           apt-get -o Acquire::Retries=2 update
-          apt-get install -y --no-install-recommends ca-certificates git gcc libc6-dev pkg-config ffmpeg libmpv2 libgtk-3-0t64 libepoxy0 libharfbuzz0b libx11-6 libxkbcommon0 libfontconfig1 libgl1 libegl1 libasound2t64 libpulse0 libgstreamer1.0-0 gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav gstreamer1.0-pulseaudio
+          apt-get install -y --no-install-recommends ca-certificates git gcc libc6-dev pkg-config ffmpeg libmpv2 libgtk-3-0t64 libepoxy0 libharfbuzz0b libx11-6 libxkbcommon0 libfontconfig1 libgl1 libegl1 libasound2t64 libpulse0 libgstreamer1.0-0 gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav gstreamer1.0-pulseaudio xvfb xauth xdotool openbox dbus-x11 libgl1-mesa-dri
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
@@ -41,6 +41,12 @@ jobs:
           go test -mod=readonly -count=1 -timeout 10m ./...
           go vet ./...
           go build -mod=readonly -trimpath -buildvcs=false -o /tmp/tonton-check .
+      - name: Isolated native prerelease package smoke
+        env:
+          TONTON_DEV_VERSION: 0.1.6~dev-ci
+        run: |
+          sh packaging/debian.sh
+          sh packaging/smoke-debian.sh "dist/tonton_${TONTON_DEV_VERSION}_amd64.deb"
       - name: Race checks
         run: go test -mod=readonly -race -count=1 -timeout 10m ./...
   advanced:

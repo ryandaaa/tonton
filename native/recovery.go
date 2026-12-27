@@ -8,7 +8,6 @@ import (
 	"math"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -162,39 +161,30 @@ func ffmpegFailure(ctx context.Context, err error, diagnostic string) error {
 // demuxers, or external URLs as compatibility sources.
 const localVideoFormats = "mov,matroska,webm,avi,mpegts,mpeg,ogg"
 
-func regularLocalMedia(path string) (string, error) {
-	k, err := filepath.Abs(path)
-	if err != nil {
-		return "", err
-	}
-	info, err := os.Stat(k)
-	if err != nil || !info.Mode().IsRegular() {
-		return "", &conversionFailure{"The original local file is unavailable."}
-	}
-	return k, nil
-}
 func compatible(ctx context.Context, k, path string) error {
 	return compatibleProgress(ctx, k, path, &ffmpegProgress{})
 }
 func compatibleProgress(ctx context.Context, k, path string, progress *ffmpegProgress) error {
-	k, err := regularLocalMedia(k)
+	source, err := captureMediaSource(k)
 	if err != nil {
 		return err
 	}
-	path, err = filepath.Abs(path)
+	return compatibleSourceProgress(ctx, source, path, progress)
+}
+func compatibleSourceProgress(ctx context.Context, source mediaSourceIdentity, path string, progress *ffmpegProgress) error {
+	if err := verifyMediaSources(source); err != nil {
+		return err
+	}
+	path, err := conversionOutput(path, source)
 	if err != nil {
 		return err
 	}
-	input, _ := os.Stat(k)
-	if existing, e := os.Stat(path); e == nil && os.SameFile(input, existing) {
-		return &conversionFailure{"The output must not replace the original video."}
-	}
-	if k == path {
-		return &conversionFailure{"The output must not replace the original video."}
-	}
-	args := []string{"-nostdin", "-loglevel", "error", "-nostats", "-progress", "pipe:1", "-stats_period", "0.25", "-y", "-protocol_whitelist", "file", "-format_whitelist", localVideoFormats, "-i", k,
+	args := []string{"-nostdin", "-loglevel", "error", "-nostats", "-progress", "pipe:1", "-stats_period", "0.25", "-y", "-protocol_whitelist", "file", "-format_whitelist", localVideoFormats, "-i", source.path,
 		"-map", "0:V:0", "-map", "0:a:0?", "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p", "-c:v", "libvpx", "-deadline", "realtime", "-cpu-used", "6", "-b:v", "3M", "-c:a", "libvorbis", "-ac", "2", "-f", "webm", path}
-	return runMediaConversion(ctx, progress, args...)
+	if err := runMediaConversion(ctx, progress, args...); err != nil {
+		return err
+	}
+	return verifyMediaSources(source)
 }
 func runMediaConversion(ctx context.Context, progress io.Writer, args ...string) error {
 	tool, e := exec.LookPath("ffmpeg")
@@ -212,18 +202,13 @@ func runMediaConversion(ctx context.Context, progress io.Writer, args ...string)
 }
 
 type compatibilityJob struct {
-	key      string
-	lease    *mediaTemp
-	progress ffmpegProgress
-	seconds  float64
-	cancel   context.CancelFunc
-	ctx      context.Context
-	done     chan struct{}
-	err      error
+	*mediaConversionJob
+	key string
 }
 type recoveryState struct {
 	tempLease        *mediaTemp
 	compatibilityJob *compatibilityJob
+	originalMedia    *mediaSourceIdentity
 }
 
 func (a *app) convert() {
@@ -231,11 +216,16 @@ func (a *app) convert() {
 	if k == "" || a.compatibilityJob != nil || a.cancel != nil {
 		return
 	}
+	if a.trackJob != nil {
+		a.notice = "Wait for the previous audio preparation to finish."
+		return
+	}
 	if _, e := exec.LookPath("ffmpeg"); e != nil {
 		a.notice = ffmpegFailure(context.Background(), e, "").Error()
 		return
 	}
-	if _, e := regularLocalMedia(k); e != nil {
+	source, e := captureMediaSource(k)
+	if e != nil {
 		a.notice = e.Error()
 		a.retry = ""
 		return
@@ -250,23 +240,15 @@ func (a *app) convert() {
 		a.notice = "Temporary video storage changed. Retry later."
 		return
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	job := &compatibilityJob{key: k, lease: lease, seconds: a.items[k].Seconds, cancel: cancel, ctx: ctx, done: make(chan struct{})}
+	job := &compatibilityJob{key: k, mediaConversionJob: newMediaConversionJob(lease, a.items[k].Seconds, source)}
 	a.compatibilityJob = job
 	a.pending = lease.path
-	a.cancel = cancel
+	a.cancel = job.cancel
 	a.retry = ""
 	a.notice = "Preparing a temporary copy…"
-	go func() {
-		defer close(job.done)
-		job.err = compatibleProgress(ctx, k, lease.path, &job.progress)
-		if job.err == nil && !lease.validOutput() {
-			job.err = &conversionFailure{"Temporary video changed or is incomplete. Reopen the original."}
-		}
-		if job.err != nil || ctx.Err() != nil {
-			lease.release()
-		}
-	}()
+	job.start(func() error {
+		return compatibleSourceProgress(job.ctx, source, lease.path, &job.progress)
+	})
 }
 
 func (a *app) pollCompatibility(c *ui.Context) {
@@ -279,32 +261,37 @@ func (a *app) pollCompatibility(c *ui.Context) {
 		a.compatibilityJob = nil
 		a.pending = ""
 		a.cancel = nil
-		canceled := job.ctx.Err() != nil
+		e := job.prepared()
 		job.cancel()
-		if canceled {
-			job.lease.release()
-			a.notice = "Compatibility copy canceled."
-			a.retry = job.key
+		if e != nil {
+			job.release()
+			if errors.Is(e, context.Canceled) {
+				a.notice = "Compatibility copy canceled."
+			} else {
+				a.notice = e.Error()
+			}
+			if errors.Is(e, errMediaSourceChanged) {
+				a.retry = ""
+			} else {
+				a.retry = job.key
+			}
 			return
 		}
-		if job.err != nil {
-			a.notice = job.err.Error()
-			a.retry = job.key
-			return
-		}
-		if !job.lease.validOutput() {
-			job.lease.release()
-			a.notice = "Temporary video is unavailable."
-			a.retry = job.key
-			return
-		}
-		if a.openVideo(job.key, job.lease.path) {
+		retired := false
+		if a.openVideoChecked(job.key, job.lease.path, job.verifyOutput, func(p playbackPlayer) {
+			retired = true
+			job.releaseAfterCandidate(p)
+		}, false) {
 			a.temp = job.lease.path
 			a.tempLease = job.lease
 		} else {
-			job.lease.release()
+			if !retired {
+				job.release()
+			}
 			a.retry = ""
-			a.notice = "The temporary compatibility copy could not be played. Reopen the original video."
+			if a.notice == "" {
+				a.notice = "The temporary compatibility copy could not be played. Reopen the original video."
+			}
 		}
 	default:
 		if job.ctx.Err() != nil {
@@ -322,14 +309,7 @@ func (a *app) shutdownCompatibility() {
 	if job == nil {
 		return
 	}
-	job.cancel()
-	select {
-	case <-job.done:
-		job.lease.release()
-	case <-time.After(3 * time.Second):
-		// Leave still-running output alone. Its worker owns cleanup; otherwise
-		// the next safe stale-job sweep can recover it.
-	}
+	job.shutdown()
 	a.compatibilityJob = nil
 	a.pending = ""
 	a.cancel = nil

@@ -238,6 +238,8 @@ type mpvSnapshot struct {
 	ready, ended                                                  bool
 	err, notice                                                   string
 	tracks                                                        []mediaTrack
+	chapters                                                      []playbackChapter
+	loopRange                                                     playbackLoop
 	audioDelay, subtitleDelay, subtitleFontSize, subtitlePosition float64
 	subtitleEncoding, subtitleOverride, hwdecCurrent              string
 	decoderDrops, outputDrops                                     int64
@@ -269,6 +271,7 @@ type mpvPlayer struct {
 	lastSurfaceAt                                                  atomic.Int64
 	staleSurface                                                   atomic.Bool
 	hiddenSkipped                                                  atomic.Uint64
+	redrawWanted, redrawDone                                       atomic.Uint64
 }
 
 func openAdvancedPlayback(path string, remote bool, hardware string) (playbackPlayer, error) {
@@ -559,10 +562,15 @@ func (p *mpvPlayer) controlLoop(path string, wakeID uintptr, remote bool) {
 					}
 				}
 			case mpvFileLoaded:
+				state.chapters = readMPVChapters(a, h)
 				state.ended = false
 				state.ready = true
 				nextTracks = time.Time{}
 			case mpvPlaybackRestart:
+				// Seek completion must refresh a paused image even if the
+				// native update callback was coalesced during a hidden/resize
+				// transition. Epochs avoid losing a request during rendering.
+				p.requestRedraw()
 				nextTracks = time.Time{}
 			}
 		}
@@ -582,6 +590,7 @@ func (p *mpvPlayer) controlLoop(path string, wakeID uintptr, remote bool) {
 			}
 			if time.Now().After(nextTracks) {
 				state.tracks = readMPVTracks(a, h)
+				state.loopRange = readMPVLoop(a, h)
 				state.audioDelay = a.num(h, "audio-delay")
 				state.subtitleDelay = a.num(h, "sub-delay")
 				state.subtitleFontSize = a.num(h, "sub-font-size")
@@ -807,7 +816,9 @@ func (p *mpvPlayer) renderLoop(mode string, init chan<- error) {
 		target := p.target.Load()
 		resized := target != oldTarget
 		stale := p.staleSurface.Load()
-		if flags&1 == 0 && ((!resized && !stale) || !p.frameReady.Load()) {
+		epoch := p.redrawWanted.Load()
+		forced := epoch != p.redrawDone.Load()
+		if flags&1 == 0 && ((!resized && !stale && !forced) || !p.frameReady.Load()) {
 			continue
 		}
 		last := p.lastSurfaceAt.Load()
@@ -878,6 +889,7 @@ func (p *mpvPlayer) renderLoop(mode string, init chan<- error) {
 		}
 		failures = 0
 		oldTarget = target
+		p.redrawDone.Store(epoch)
 		p.staleSurface.Store(false)
 		// rgb0's final channel is undefined; always publish opaque RGBA.
 		for i := 3; i < len(frame.Pix); i += 4 {
@@ -931,11 +943,20 @@ func surfaceSize(w, h float32) (int, int) {
 	wi = min(1920, max(16, (wi+15)&^15))
 	return wi, hi
 }
+func (p *mpvPlayer) requestRedraw() {
+	p.redrawWanted.Add(1)
+	select {
+	case p.renderSignal <- struct{}{}:
+	default:
+	}
+}
 func (p *mpvPlayer) Surface(c *ui.Context, w, h float32) ui.Element {
 	p.lastSurfaceAt.Store(time.Now().UnixNano())
 	wi, hi := surfaceSize(w*c.Zoom(), h*c.Zoom())
 	target := uint64(wi)<<32 | uint64(hi)
-	if p.target.Swap(target) != target || p.staleSurface.Load() {
+	if p.target.Swap(target) != target {
+		p.requestRedraw()
+	} else if p.staleSurface.Load() || p.redrawWanted.Load() != p.redrawDone.Load() {
 		select {
 		case p.renderSignal <- struct{}{}:
 		default:

@@ -101,3 +101,16 @@ in 94.6ms, clock delta 0ms. This indicates that the original failure was
 likely a pause/seek command-order race in this harness, not a demonstrated
 general VLC limitation. A complete twenty-cycle paused comparison was
 not run. The six-cell 120/120 series above is playing-mode only.
+
+## C3 repeat using the same fixtures
+
+A later fresh-process series ran both Advanced renderers under shared cloud load (including concurrent validation). All four cells completed 20/20 playing observations; none establishes physical GPU performance.
+
+| Source | Renderer | First picture ms | Seek median/p95/max ms | CPU s | Peak RSS MiB |
+|---|---|---:|---:|---:|---:|---:|
+| 720p | Software | 320 | 231 / 685 / 922 | 17.53 | 142.0 |
+| 720p | EGL llvmpipe | 1698 | 364 / 1074 / 1102 | 28.70 | 199.2 |
+| 1080p | Software | 571 | 254 / 543 / 640 | 21.10 | 190.1 |
+| 1080p | EGL llvmpipe | 1621 | 541 / 1000 / 1065 | 40.57 | 242.7 |
+
+All four reported zero native decoder/output drops during this seek series. This reinforces avoiding software EGL in automatic mode; it is not evidence against GPU OpenGL on a physical device. The software renderer typically opened sooner than the earlier snapshot, but timing variance prevents claiming a consistent speedup.
