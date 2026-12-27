@@ -205,13 +205,15 @@ func (a *app) view(c *ui.Context) {
 			if a.notice != "" {
 				ui.Row(c).AlignItems(ui.Center).Children(func() {
 					s.txt(a.notice, 13).Grow(1)
-					if a.retry != "" {
+					if a.retryStream != "" {
+						s.btn("Retry stream", a.retryCurrentStream)
+					} else if a.retry != "" {
 						s.btn("Compatibility copy", a.convert)
 					}
 					if a.cancel != nil {
 						s.btn("Cancel", func() { a.cancel() })
 					} else {
-						s.icon("Close", func() { a.notice = ""; a.retry = "" })
+						s.icon("Close", func() { a.notice = ""; a.retry = ""; a.retryStream = "" })
 					}
 				})
 			}
@@ -886,7 +888,11 @@ func (s screen) player() {
 		a.motion = c.Now()
 	}
 	_, h := c.Size()
-	visible := !p.Playing() || a.opened || c.Now().Sub(a.motion) < 3*time.Second || over && (y < 96 || y > h-115)
+	buffering, bufferPercent := false, -1
+	if stream, ok := p.(bufferingPlayer); ok {
+		buffering, bufferPercent = stream.Buffering()
+	}
+	visible := !p.Playing() || buffering || a.opened || c.Now().Sub(a.motion) < 3*time.Second || over && (y < 96 || y > h-115)
 	alpha := s.motionValue(root, "chrome", visible, 160)
 	root.Children(func() {
 		video := p.Surface(c, s.w, h).OnClick(togglePlay)
@@ -895,6 +901,18 @@ func (s screen) player() {
 		}
 		if a.full && !visible && !a.opened && alpha <= 0 {
 			video.Cursor(ui.CursorNone)
+		}
+		if buffering || !a.loaded && time.Since(a.last) > 350*time.Millisecond {
+			text := "Opening video…"
+			if buffering {
+				text = "Buffering…"
+				if bufferPercent >= 0 {
+					text = fmt.Sprintf("Buffering %d%%", bufferPercent)
+				}
+			}
+			ui.Row(c).Absolute().Top(0).Left(0).Size(s.w, h).Center().Children(func() {
+				ui.Row(c).Radius(10).Background(ui.RGBA(0, 0, 0, .72)).Padding(10, 18).Children(func() { s.txt(text, 16).TextColor(ui.Hex("#ffffff")) })
+			})
 		}
 		if a.advanced() == nil {
 			if sub := a.activeSubtitle(p.Position() - a.subtitleDelay); sub != "" {

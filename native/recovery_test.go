@@ -189,3 +189,18 @@ func TestCompatibilityNativeCancel(t *testing.T) {
 		t.Fatal("original removed", e)
 	}
 }
+
+func TestStreamRetryAddressValidation(t *testing.T) {
+	for _, address := range []string{"file:///tmp/example.mp4", "http:///bad", "https://user:pass@example.invalid/a", "not-a-url", "ftp://example.invalid/video"} {
+		if streamRetryAddress(address) != "" {
+			t.Fatalf("accepted unsupported retry URL %q", address)
+		}
+	}
+	want := "https://example.invalid/video?key=local-test"
+	if streamRetryAddress(want) != want {
+		t.Fatal("explicit HTTPS address not retained exactly")
+	}
+	if msg, retry := playbackFailure(want, nil); retry || msg != "Stream unavailable. Check the address and connection." {
+		t.Fatal("remote failure proposed local conversion or exposed address", msg)
+	}
+}

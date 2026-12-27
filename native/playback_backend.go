@@ -76,6 +76,10 @@ type surfaceVisibilityPlayer interface{ SetSurfaceHidden(bool) }
 // coalesced redraw only when pixels change instead of polling at 60Hz.
 type frameNoticePlayer interface{ SetFrameNotifier(func()) }
 
+// Optional real cache state, never inferred from a slow frame or unchanged
+// position. Negative percent means that the native backend has no estimate.
+type bufferingPlayer interface{ Buffering() (bool, int) }
+
 // Called by the UI owner after closing the old decoder. The displayed
 // element may still retain its own ImageSource for the current paint, but
 // the retired player no longer needs to retain a second bitmap reference.

@@ -61,6 +61,7 @@ type app struct {
 	libraryView                   libraryViewCache
 	trackID                       uint64
 	audioPath, subtitlePath       string
+	activeStream, retryStream     string // session-only, never persisted
 	cues                          []subtitleCue
 	subtitleIndex                 *subtitleTimeline
 	pausedOnLoad                  bool
@@ -325,7 +326,7 @@ func (a *app) openVideoChecked(k, path string, verify func() error, reject func(
 	// The new player owns its decoder now. Close the previous player only
 	// after the new engine has been successfully constructed.
 	a.stop()
-	a.retry, a.notice = "", ""
+	a.retry, a.retryStream, a.notice = "", "", ""
 	a.p = next
 	if p, ok := next.(videoQualityControls); ok && a.RenderQuality != videoQualityAuto {
 		p.SetRenderQuality(a.RenderQuality)
@@ -340,8 +341,11 @@ func (a *app) openVideoChecked(k, path string, verify func() error, reject func(
 	a.syncSurfaceVisibility()
 	a.originalMedia = source
 	if remote {
+		a.activeStream = path
 		k = ""
 		a.items[""] = film{Name: hostname}
+	} else {
+		a.activeStream = ""
 	}
 	a.now = k
 	if k != "" {
@@ -377,6 +381,7 @@ func (a *app) openVideoChecked(k, path string, verify func() error, reject func(
 }
 func (a *app) stop() {
 	a.hud = playerHUD{}
+	a.activeStream = ""
 	a.cancelTrack()
 	a.audioPath, a.subtitlePath = "", ""
 	a.cues = nil

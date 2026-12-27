@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"net/url"
 	"os"
 	"os/exec"
 	"strconv"
@@ -17,7 +18,10 @@ import (
 )
 
 func playbackFailure(k string, err error) (string, bool) {
-	if k == "" {
+	if errors.Is(err, errAdvancedUnavailable) {
+		return "Advanced playback is unavailable. Install libmpv2 or choose System in Settings.", false
+	}
+	if k == "" || streamRetryAddress(k) != "" {
 		return "Stream unavailable. Check the address and connection.", false
 	}
 	info, statErr := os.Stat(k)
@@ -29,9 +33,6 @@ func playbackFailure(k string, err error) (string, bool) {
 	}
 	if statErr != nil || !info.Mode().IsRegular() {
 		return "Cannot access a regular local video file.", false
-	}
-	if errors.Is(err, errAdvancedUnavailable) {
-		return "Advanced playback is unavailable. Install libmpv2 or choose System in Settings.", false
 	}
 	message := ""
 	if err != nil {
@@ -53,9 +54,32 @@ func playbackFailure(k string, err error) (string, bool) {
 	}
 }
 
+// The address is retained for this single retry action in app memory,
+// never written to history/settings, exposed to desktop controls or logged.
+func streamRetryAddress(value string) string {
+	u, err := url.Parse(value)
+	if err != nil || u.Hostname() == "" || u.User != nil || (u.Scheme != "https" && u.Scheme != "http") {
+		return ""
+	}
+	return value
+}
+func (a *app) retryCurrentStream() {
+	if v := streamRetryAddress(a.retryStream); v != "" {
+		a.play(v)
+	}
+}
 func (a *app) failed(k string, e error) {
 	a.clearQueue()
-	a.retry = ""
+	a.retry, a.retryStream = "", ""
+	if k == "" {
+		a.retryStream = streamRetryAddress(a.activeStream)
+	} else {
+		a.retryStream = streamRetryAddress(k)
+	}
+	if a.retryStream != "" {
+		a.notice, _ = playbackFailure(a.retryStream, e)
+		return
+	}
 	var retry bool
 	a.notice, retry = playbackFailure(k, e)
 	if a.temp != "" {

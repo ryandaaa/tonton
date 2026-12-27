@@ -238,7 +238,8 @@ type mpvSnapshot struct {
 	audioOutput                                                   audioOutputSnapshot
 	pos, dur                                                      time.Duration
 	width, height                                                 int
-	ready, ended                                                  bool
+	ready, ended, cachePaused                                     bool
+	cachePercent                                                  int
 	err, notice                                                   string
 	tracks                                                        []mediaTrack
 	chapters                                                      []playbackChapter
@@ -439,6 +440,13 @@ func (p *mpvPlayer) Playing() bool {
 	s := p.state()
 	return !p.closing.Load() && !p.wantedPause.Load() && !s.ended && s.err == ""
 }
+func (p *mpvPlayer) Buffering() (bool, int) {
+	s := p.state()
+	if p.closing.Load() || p.wantedPause.Load() || !s.cachePaused {
+		return false, -1
+	}
+	return true, s.cachePercent
+}
 func (p *mpvPlayer) Ready() bool {
 	s := p.state()
 	return s.ready && s.width > 0 && s.height > 0 && p.frameReady.Load() && !p.closing.Load()
@@ -506,6 +514,7 @@ func (p *mpvPlayer) controlLoop(path string, wakeID uintptr, remote bool) {
 	outstanding := map[uint64]string{}
 	var state mpvSnapshot
 	state.decoderDrops, state.outputDrops = -1, -1
+	state.cachePercent = -1
 	started := time.Now()
 	openingLimit := 15 * time.Second
 	if remote {
@@ -644,6 +653,16 @@ func (p *mpvPlayer) controlLoop(path string, wakeID uintptr, remote bool) {
 			state.err = "mpv: no decoded video frame before opening timeout"
 		}
 		if state.ready {
+			if remote {
+				// libmpv's cache pause is distinct from the user's requested
+				// pause. Report only native cache state and optional estimate.
+				state.cachePaused = a.flag(h, "paused-for-cache")
+				if state.cachePaused {
+					state.cachePercent = int(min(100, a.optionalCounter(h, "cache-buffering-state")))
+				} else {
+					state.cachePercent = -1
+				}
+			}
 			state.pos = seconds(a.num(h, "time-pos"))
 			state.dur = seconds(a.num(h, "duration"))
 			state.width = int(a.integer(h, "video-params/w"))
