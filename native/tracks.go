@@ -91,29 +91,43 @@ func (a *app) chooseSubtitle() {
 	if len(paths) == 0 {
 		return
 	}
-	path := paths[0]
+	if err := a.loadSubtitle(paths[0]); err != nil {
+		a.notice = err.Error()
+	}
+}
+
+func (a *app) loadSubtitle(path string) error {
 	info, err := os.Stat(path)
 	if err != nil || !info.Mode().IsRegular() || info.Size() > 8<<20 {
-		a.notice = "Subtitle file is unavailable or too large."
-		return
+		return errors.New("Subtitle file is unavailable or too large.")
 	}
 	ext := strings.ToLower(filepath.Ext(path))
 	if ext != ".srt" && ext != ".vtt" {
-		a.notice = "Choose an SRT or VTT subtitle file."
-		return
+		return errors.New("Choose an SRT or VTT subtitle file.")
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
-		a.notice = "Cannot read subtitle file."
-		return
+		return errors.New("Cannot read subtitle file.")
 	}
 	cues, err := parseSubtitles(string(data))
 	if err != nil {
-		a.notice = err.Error()
-		return
+		return err
 	}
 	a.cues, a.subtitlePath = cues, path
+	a.subtitleDelay = 0
 	a.notice = ""
+	return nil
+}
+
+// Only exact sidecar names are loaded automatically. An explicitly selected
+// subtitle always replaces this choice.
+func (a *app) loadSidecar(path string) {
+	stem := strings.TrimSuffix(path, filepath.Ext(path))
+	for _, ext := range []string{".srt", ".vtt"} {
+		if a.loadSubtitle(stem+ext) == nil {
+			return
+		}
+	}
 }
 
 func (a *app) cancelTrack() {
@@ -164,6 +178,7 @@ func (a *app) switchAudio() {
 	a.notice = "Preparing custom audio…"
 	go func() {
 		err := muxAudio(ctx, key, audio, f.Name())
+		claimed := false
 		mygo.RunOnMain(func() {
 			defer cancel()
 			if id != a.trackID || a.p == nil || a.now != key || err != nil {
@@ -176,7 +191,11 @@ func (a *app) switchAudio() {
 			}
 			a.trackCancel = nil
 			a.replaceTrack(key, f.Name(), audio)
+			claimed = true
 		})
+		if !claimed {
+			os.Remove(f.Name())
+		}
 	}()
 }
 
@@ -188,7 +207,7 @@ func (a *app) replaceTrack(key, path, audio string) {
 		return
 	}
 	pos, playing := a.p.Position().Seconds(), a.p.Playing()
-	cues, sub := a.cues, a.subtitlePath
+	cues, sub, delay := a.cues, a.subtitlePath, a.subtitleDelay
 	a.openVideo(key, path)
 	if a.p == nil {
 		if path != key {
@@ -198,6 +217,7 @@ func (a *app) replaceTrack(key, path, audio string) {
 	}
 	a.Pos[key] = pos
 	a.cues, a.subtitlePath, a.audioPath = cues, sub, audio
+	a.subtitleDelay = delay
 	a.pausedOnLoad = !playing
 	if path != key {
 		a.temp = path

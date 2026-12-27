@@ -585,7 +585,9 @@ func (s screen) overlay(t, w, h float32) {
 				}
 				item("Choose subtitle file…", a.chooseSubtitle)
 				if a.subtitlePath != "" {
-					item("Turn subtitles off", func() { a.cues = nil; a.subtitlePath = "" })
+					item(fmt.Sprintf("Subtitle earlier 0.5s (%+.1fs)", a.subtitleDelay.Seconds()), func() { a.subtitleDelay -= 500 * time.Millisecond })
+					item("Subtitle later 0.5s", func() { a.subtitleDelay += 500 * time.Millisecond })
+					item("Turn subtitles off", func() { a.cues = nil; a.subtitlePath = ""; a.subtitleDelay = 0 })
 				}
 			case "Playback speed":
 				for _, r := range []float64{.75, 1, 1.25, 1.5, 2} {
@@ -741,7 +743,7 @@ func (s screen) player() {
 		if video.RightClicked() {
 			a.popup("Audio & subtitles", "", x, y)
 		}
-		if sub := subtitleAt(a.cues, p.Position()); sub != "" {
+		if sub := subtitleAt(a.cues, p.Position()-a.subtitleDelay); sub != "" {
 			ui.Row(c).Absolute().Left(0).Bottom(112).Width(s.w).Center().Children(func() {
 				ui.Column(c).Background(ui.RGBA(0, 0, 0, .78)).Radius(5).Padding(5, 12).AlignItems(ui.Center).Gap(2).Children(func() {
 					for _, line := range strings.Split(sub, "\n") {

@@ -60,6 +60,7 @@ type app struct {
 	audioPath, subtitlePath      string
 	cues                         []subtitleCue
 	pausedOnLoad                 bool
+	subtitleDelay                time.Duration
 	hud                          playerHUD
 	cancel                       context.CancelFunc
 	state
@@ -271,6 +272,7 @@ func (a *app) refresh() {
 	}
 	a.scan = true
 	roots, files, d := slices.Clone(a.Roots), slices.Clone(a.Files), a.dir
+	previous := slices.Clone(a.paths)
 	go func() {
 		seen := map[string]bool{}
 		var found []string
@@ -308,8 +310,20 @@ func (a *app) refresh() {
 			jobs <- scanJob{k, i}
 			return nil
 		}
-		for _, k := range append(files, roots...) {
-			filepath.Walk(k, visit)
+		for _, root := range append(files, roots...) {
+			if _, err := os.Stat(root); err != nil {
+				// An unplugged drive or temporarily unavailable folder should
+				// not erase its entries from the current library view.
+				for _, path := range previous {
+					rel, err := filepath.Rel(root, path)
+					if (path == root || err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))) && !seen[path] {
+						seen[path] = true
+						found = append(found, path)
+					}
+				}
+				continue
+			}
+			filepath.Walk(root, visit)
 		}
 		close(jobs)
 		workers.Wait()
@@ -391,6 +405,9 @@ func (a *app) openVideo(k, path string) {
 	a.seek = 0
 	a.p.SetVolume(a.Volume)
 	a.p.Play()
+	if k != "" && path == k {
+		a.loadSidecar(k)
+	}
 	if k == "" {
 		return
 	}
@@ -403,6 +420,7 @@ func (a *app) stop() {
 	a.cancelTrack()
 	a.audioPath, a.subtitlePath = "", ""
 	a.cues = nil
+	a.subtitleDelay = 0
 	a.pausedOnLoad = false
 	if a.p == nil {
 		return

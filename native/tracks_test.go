@@ -170,3 +170,27 @@ func TestExternalAudio(t *testing.T) {
 		t.Fatal("temporary copy not removed", err)
 	}
 }
+
+func TestSidecarAndSubtitleDelay(t *testing.T) {
+	d := t.TempDir()
+	video := filepath.Join(d, "film.mkv")
+	subtitle := filepath.Join(d, "film.srt")
+	if err := os.WriteFile(subtitle, []byte("1\n00:00:01,000 --> 00:00:03,000\nHello\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	a := newApp(d)
+	a.loadSidecar(video)
+	if a.subtitlePath != subtitle || subtitleAt(a.cues, 2*time.Second) != "Hello" {
+		t.Fatal("sidecar not loaded")
+	}
+	a.subtitleDelay = time.Second
+	if got := subtitleAt(a.cues, 1500*time.Millisecond-a.subtitleDelay); got != "" {
+		t.Fatal("subtitle delay", got)
+	}
+	if got := subtitleAt(a.cues, 2500*time.Millisecond-a.subtitleDelay); got != "Hello" {
+		t.Fatal("subtitle delay", got)
+	}
+	if err := a.loadSubtitle(filepath.Join(d, "missing.srt")); err == nil || a.subtitlePath != subtitle {
+		t.Fatal("valid subtitle should remain selected")
+	}
+}

@@ -1,6 +1,6 @@
 # tonton
 
-Native desktop video player, 0.1.4. The Go app uses MyGo and the platform media backend (GStreamer on Linux). The HTML study in mockup/ is separate. The native app does not load a browser, download artwork or include demo films.
+Native desktop video player, 0.1.5. The Go app uses MyGo and the platform media backend (GStreamer on Linux). The HTML study in mockup/ is separate. The native app does not load a browser, download artwork or include demo films.
 
 On Debian 13 amd64 install the .deb with apt. Launch tonton and choose + → Open folder or Local video. You can also pass paths on the command line. Click artwork to inspect, hover for Play, right-click to save or add to playlists. Space pauses, left/right seek ten seconds and up/down adjust volume by 5%. Enter toggles fullscreen during playback, F11 toggles it throughout the app, and Escape leaves fullscreen or returns to the library. Right-click the video or use Audio & subtitles to choose a local audio file or SRT/VTT subtitles. Use Settings to refresh after file changes.
 
@@ -37,3 +37,7 @@ Playback shows a brief volume or seek indicator. Repeated seek presses accumulat
 ## 0.1.4
 
 Library scanning processes up to two videos concurrently. Seeking no longer forces the target to zero when a stream reports an unknown duration. Actual stream seeking depends on the source and media backend.
+
+## 0.1.5
+
+A same-named SRT or VTT is loaded automatically with a local video. Subtitle timing can be shifted in the player menu. Library entries remain visible during the current session when a source is temporarily unavailable. Cancelled conversions remove their temporary output, including when playback shuts down during conversion. This version does not yet provide embedded track selection, ASS styling, or direct external audio playback.

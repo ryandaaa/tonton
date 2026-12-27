@@ -49,6 +49,7 @@ func (a *app) convert() {
 	a.notice = "Preparing a temporary copy…"
 	go func() {
 		err := compatible(ctx, k, f.Name())
+		claimed := false
 		mygo.RunOnMain(func() {
 			a.pending = ""
 			a.cancel = nil
@@ -64,9 +65,13 @@ func (a *app) convert() {
 			a.openVideo(k, f.Name())
 			if a.p != nil {
 				a.temp = f.Name()
+				claimed = true
 			} else {
 				os.Remove(f.Name())
 			}
 		})
+		if !claimed {
+			os.Remove(f.Name())
+		}
 	}()
 }
