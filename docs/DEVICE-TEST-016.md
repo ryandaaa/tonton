@@ -11,7 +11,7 @@ From the checkout root, create a **new** folder of original synthetic
 test videos, embedded/external subtitles and distinct quiet audio tones:
 
 ```sh
-sh native/scripts/device-fixtures.sh "$HOME/tonton-device-test"
+sh scripts/device-fixtures.sh "$HOME/tonton-device-test"
 ```
 
 The script refuses an existing destination, uses local FFmpeg/ffprobe only,

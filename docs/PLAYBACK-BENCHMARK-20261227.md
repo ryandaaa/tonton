@@ -62,7 +62,7 @@ not rasterize a separate app UI. Therefore process CPU/RSS/latency numbers
 are an informative engine-path reference, NOT an apples-to-apples desktop
 VLC speed, battery, graphics, surround or smoothness comparison.
 
-To reproduce with the current source and installed Debian 13 runtime dependencies, run `benchmarks/run-compare.sh /path/to/results` from `native/`. It builds a fresh test executable, generates the silent fixtures if absent, and runs each engine separately. Fresh process per case, sequential cases,
+To reproduce with the current source and installed Debian 13 runtime dependencies, run `benchmarks/run-compare.sh /path/to/results` from the repository root. It builds a fresh test executable, generates the silent fixtures if absent, and runs each engine separately. Fresh process per case, sequential cases,
 but cloud CPU shared with independent root work.
 
 ## Results (first complete observation-gate run)

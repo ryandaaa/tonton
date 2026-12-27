@@ -16,7 +16,7 @@ jobs:
     timeout-minutes: 25
     defaults:
       run:
-        working-directory: native
+        working-directory: .
     steps:
       - name: Runtime packages
         working-directory: /
@@ -28,8 +28,8 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
-          go-version-file: native/go.mod
-          cache-dependency-path: native/go.sum
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
           check-latest: false
       - name: Headless native system tests, recovery, source build
         env:
@@ -66,7 +66,7 @@ jobs:
     timeout-minutes: 25
     defaults:
       run:
-        working-directory: native
+        working-directory: .
     steps:
       - name: Runtime packages
         working-directory: /
@@ -78,8 +78,8 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
-          go-version-file: native/go.mod
-          cache-dependency-path: native/go.sum
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
           check-latest: false
       - name: Actual synthetic frames and live track tests
         env:

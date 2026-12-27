@@ -3,7 +3,7 @@
 # No external downloads, no installation, no changes to existing files.
 set -eu
 if [ "$#" -ne 1 ]; then
-    echo "Usage: sh native/scripts/device-fixtures.sh NEW_DIRECTORY" >&2
+    echo "Usage: sh scripts/device-fixtures.sh NEW_DIRECTORY" >&2
     exit 2
 fi
 command -v ffmpeg >/dev/null || { echo "FFmpeg is required." >&2; exit 1; }

@@ -4,8 +4,8 @@ on:
     branches: ['dev/playback-016']
     paths:
       - '.github/workflows/playback-native-highres.yml'
-      - 'native/internal/app/window_highres_bench_dev.go'
-      - 'native/packaging/benchmark-highres.sh'
+      - 'internal/app/window_highres_bench_dev.go'
+      - 'packaging/benchmark-highres.sh'
   workflow_dispatch:
 permissions:
   contents: read
@@ -22,7 +22,7 @@ jobs:
     timeout-minutes: 18
     defaults:
       run:
-        working-directory: native
+        working-directory: .
     steps:
       - name: Runtime packages
         working-directory: /
@@ -34,8 +34,8 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
-          go-version-file: native/go.mod
-          cache-dependency-path: native/go.sum
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
           check-latest: false
       - name: Actual virtual fullscreen 4K comparison
         env:

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Run from native/; apt install pulseaudio pulseaudio-utils util-linux first.
+# Run from the repository root; apt install pulseaudio pulseaudio-utils util-linux first.
 # Compile under the CI owner; run as an unprivileged user if container root.
 set -eu
 work=$(mktemp -d /tmp/tonton-pcm.XXXXXXXX)
