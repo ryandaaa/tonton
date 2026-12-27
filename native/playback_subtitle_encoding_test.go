@@ -84,6 +84,11 @@ func TestAdvancedEncodedSidecarAndVTT(t *testing.T) {
 		t.Fatal(e)
 	}
 	a.p.Seek(2500 * time.Millisecond)
+	t.Cleanup(func() {
+		if t.Failed() {
+			t.Logf("synthetic VTT diag: text=%q encoding=%q pixels=%d selected=%+v renderer=%+v notice=%q", p.state().testSubtitleText, p.state().subtitleEncoding, cyanSubtitle(tt), p.Tracks(), p.Diagnostics(), p.LastNotice())
+		}
+	})
 	waitAdvanced(t, a, tt, "UTF8 VTT decoder and glyph rendered", func() bool {
 		return selectedAdvanced(p, "sub", 0, true) && strings.TrimSpace(p.state().testSubtitleText) == "Pagi, 世界!" && cyanSubtitle(tt) > 20
 	})

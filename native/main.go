@@ -315,6 +315,13 @@ func (a *app) openVideoChecked(k, path string, verify func() error, reject func(
 	a.stop()
 	a.retry, a.notice = "", ""
 	a.p = next
+	if a.win != nil {
+		if p, ok := next.(frameNoticePlayer); ok {
+			// MyGo Window.Invalidate is asynchronous, goroutine-safe and
+			// coalesces multiple requests before the next native frame.
+			p.SetFrameNotifier(a.win.Invalidate)
+		}
+	}
 	a.syncSurfaceVisibility()
 	a.originalMedia = source
 	if remote {

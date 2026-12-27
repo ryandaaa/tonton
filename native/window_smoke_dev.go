@@ -17,6 +17,10 @@ func (a *app) startWindowSmoke() {
 	if os.Getenv("TONTON_NATIVE_SMOKE") != "1" || a.win == nil {
 		return
 	}
+	if os.Getenv("TONTON_NATIVE_BENCHMARK") == "1" {
+		a.startWindowBenchmark()
+		return
+	}
 	deadline := time.Now().Add(18 * time.Second)
 	phase := 0
 	var at time.Time

@@ -59,6 +59,7 @@ type playbackDiagnostics struct {
 	Engine, Renderer, Hardware          string
 	DecodedDrops, OutputDrops           int64
 	Rendered, UIReplaced, HiddenSkipped uint64
+	UIConsumed                          uint64
 }
 type diagnosticPlayer interface{ Diagnostics() playbackDiagnostics }
 
@@ -69,6 +70,10 @@ type asynchronousClosePlayer interface{ ClosedDone() <-chan struct{} }
 // Native minimize/hide events, not guessed redraw cadence, determine whether
 // an expensive video surface is actually offscreen.
 type surfaceVisibilityPlayer interface{ SetSurfaceHidden(bool) }
+
+// A native frame arrives asynchronously. On actual windows, request a
+// coalesced redraw only when pixels change instead of polling at 60Hz.
+type frameNoticePlayer interface{ SetFrameNotifier(func()) }
 
 func (a *app) setSurfaceHidden(hidden bool) {
 	if p, ok := a.p.(surfaceVisibilityPlayer); ok {

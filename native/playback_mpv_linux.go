@@ -270,9 +270,11 @@ type mpvPlayer struct {
 	frameCount                                                     atomic.Uint64
 	originalAudio                                                  atomic.Int64
 	uiReplaced                                                     atomic.Uint64
+	uiConsumed                                                     atomic.Uint64
 	rendererDescription                                            string
 	rendererKind                                                   string
 	renderFailure                                                  atomic.Pointer[string]
+	frameNotifier                                                  atomic.Pointer[func()]
 	surfaceHidden                                                  atomic.Bool
 	staleSurface                                                   atomic.Bool
 	hiddenSkipped                                                  atomic.Uint64
@@ -467,6 +469,7 @@ func (p *mpvPlayer) SetVolume(volume float64) {
 }
 func (p *mpvPlayer) ClosedDone() <-chan struct{} { return p.done }
 func (p *mpvPlayer) Close() {
+	p.frameNotifier.Store(nil)
 	p.closeOnce.Do(func() { p.closing.Store(true); close(p.stop) })
 	// Bound the time the UI may wait even on a wedged network source.
 	// The workers retain ownership until their native teardown finishes.
@@ -592,7 +595,9 @@ func (p *mpvPlayer) controlLoop(path string, wakeID uintptr, remote bool) {
 					}
 				}
 				nextTracks = time.Time{}
-				if strings.HasPrefix(desc, "Video ") {
+				if strings.HasPrefix(desc, "Video ") || strings.HasPrefix(desc, "Subtitle ") || desc == "Add subtitles" || desc == "Select sub" || desc == "Disable sub" || desc == "Reload subtitles" {
+					// Subtitle/video changes while paused need a newly
+					// displayed image even without a transport frame tick.
 					p.requestRedraw()
 				}
 				if desc == "Audio output" {
@@ -722,7 +727,7 @@ func (p *mpvPlayer) Diagnostics() playbackDiagnostics {
 	} else if hw == "" {
 		hw = "Not reported"
 	}
-	return playbackDiagnostics{Engine: "libmpv", Renderer: p.rendererDescription, Hardware: hw, DecodedDrops: state.decoderDrops, OutputDrops: state.outputDrops, Rendered: p.frameCount.Load(), UIReplaced: p.uiReplaced.Load(), HiddenSkipped: p.hiddenSkipped.Load()}
+	return playbackDiagnostics{Engine: "libmpv", Renderer: p.rendererDescription, Hardware: hw, DecodedDrops: state.decoderDrops, OutputDrops: state.outputDrops, Rendered: p.frameCount.Load(), UIReplaced: p.uiReplaced.Load(), HiddenSkipped: p.hiddenSkipped.Load(), UIConsumed: p.uiConsumed.Load()}
 }
 func (p *mpvPlayer) LastNotice() string { return p.state().notice }
 func (p *mpvPlayer) SelectTrack(kind string, id int64) bool {
@@ -995,6 +1000,11 @@ func (p *mpvPlayer) renderLoop(mode string, init chan<- error) {
 		p.frameMu.Unlock()
 		p.frameReady.Store(true)
 		p.frameCount.Add(1)
+		if !p.surfaceHidden.Load() && !p.closing.Load() {
+			if notify := p.frameNotifier.Load(); notify != nil {
+				(*notify)()
+			}
+		}
 	}
 }
 func (p *mpvPlayer) frameBuffer(w, h int) *image.RGBA {
@@ -1039,6 +1049,16 @@ func (p *mpvPlayer) requestRedraw() {
 	default:
 	}
 }
+func (p *mpvPlayer) SetFrameNotifier(notify func()) {
+	if notify == nil {
+		p.frameNotifier.Store(nil)
+		return
+	}
+	if p.closing.Load() {
+		return
+	}
+	p.frameNotifier.Store(&notify)
+}
 func (p *mpvPlayer) SetSurfaceHidden(hidden bool) {
 	if previous := p.surfaceHidden.Swap(hidden); previous && !hidden {
 		p.requestRedraw()
@@ -1060,6 +1080,7 @@ func (p *mpvPlayer) Surface(c *ui.Context, w, h float32) ui.Element {
 	p.latest = nil
 	p.frameMu.Unlock()
 	if frame != nil {
+		p.uiConsumed.Add(1)
 		if p.bitmap == nil {
 			p.bitmap = ui.NewBitmap(frame)
 		} else {
@@ -1072,7 +1093,9 @@ func (p *mpvPlayer) Surface(c *ui.Context, w, h float32) ui.Element {
 		p.displayed = frame
 		p.frameMu.Unlock()
 	}
-	if p.Playing() {
+	if p.Playing() && p.frameNotifier.Load() == nil {
+		// Headless Tester and other non-window users still need a timer.
+		// Real MyGo windows instead receive coalesced frame notifications.
 		c.After(16 * time.Millisecond)
 	}
 	if p.bitmap == nil {

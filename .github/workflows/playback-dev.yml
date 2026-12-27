@@ -45,6 +45,7 @@ jobs:
         env:
           TONTON_DEV_VERSION: 0.1.6~dev-ci
           TONTON_NATIVE_SMOKE_BUILD: '1'
+          TONTON_NATIVE_BENCH: '1'
         run: |
           sh packaging/debian.sh
           sh packaging/smoke-debian.sh "dist/tonton_${TONTON_DEV_VERSION}_amd64.deb"

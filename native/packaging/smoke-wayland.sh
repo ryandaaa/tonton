@@ -14,6 +14,9 @@ export HOME="$work/home" XDG_CONFIG_HOME="$work/config" XDG_CACHE_HOME="$work/ca
 export TONTON_SMOKE_WORK="$work" LIBGL_ALWAYS_SOFTWARE=1
 unset DISPLAY WAYLAND_DISPLAY
 ffmpeg -nostdin -loglevel error -f lavfi -i testsrc2=size=320x180:rate=24 -t 12 -c:v libx264 -preset ultrafast -threads 2 "$work/sample.mp4"
+if [ "${TONTON_NATIVE_BENCH:-0}" = 1 ]; then
+  ffmpeg -nostdin -loglevel error -f lavfi -i testsrc2=size=1280x720:rate=24 -t 15 -c:v libx264 -preset ultrafast -threads 2 "$work/benchmark.mp4"
+fi
 dbus-run-session -- sh -eu -c '
   weston --backend=headless --renderer=pixman --shell=desktop --socket=tonton-smoke --width=1280 --height=800 --idle-time=0 --no-config --log="$TONTON_SMOKE_WORK/weston.log" &
   wm=$!
@@ -31,4 +34,14 @@ dbus-run-session -- sh -eu -c '
   grep -q "^NATIVE_SMOKE_OK libmpv " "$TONTON_SMOKE_WORK/app.log"
   test -s "$XDG_CONFIG_HOME/tonton/library.json"
   echo "Wayland native playback/fullscreen transitions/close passed (software compositor)."
+  if [ "${TONTON_NATIVE_BENCH:-0}" = 1 ]; then
+    for mode in notifications poll; do
+      mkdir -p "$TONTON_SMOKE_WORK/config-$mode" "$TONTON_SMOKE_WORK/cache-$mode"
+      poll=0
+      [ "$mode" != poll ] || poll=1
+      env XDG_CONFIG_HOME="$TONTON_SMOKE_WORK/config-$mode" XDG_CACHE_HOME="$TONTON_SMOKE_WORK/cache-$mode" TONTON_NATIVE_BENCHMARK=1 TONTON_NATIVE_SMOKE_POLL="$poll" timeout 30 "$TONTON_SMOKE_WORK/root/usr/bin/tonton" "$TONTON_SMOKE_WORK/benchmark.mp4" >"$TONTON_SMOKE_WORK/bench-$mode.log" 2>&1 || { cat "$TONTON_SMOKE_WORK/bench-$mode.log"; exit 1; }
+      cat "$TONTON_SMOKE_WORK/bench-$mode.log"
+      grep -q "^NATIVE_BENCHMARK_OK " "$TONTON_SMOKE_WORK/bench-$mode.log"
+    done
+  fi
 '
