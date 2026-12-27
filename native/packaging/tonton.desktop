@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=tonton
+Exec=tonton %F
+Terminal=false
+Icon=tonton
+Categories=AudioVideo;Video;Player;
+MimeType=video/mp4;video/x-matroska;video/webm;video/quicktime;

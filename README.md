@@ -1,6 +1,16 @@
 # tonton
 
-An interactive design prototype for a personal video player. The planned desktop app uses MyGo Native and libmpv. This repository currently contains the UI study only.
+[Native desktop app 0.1.0](native/README.md) • [Build package](native/packaging/debian.sh)
+
+![Native desktop](native/docs/home.jpg)
+
+Build from the native directory with Go 1.27.3. Run `sh packaging/debian.sh` on Debian 13 amd64. The release is an early local player. See [scope and tests](native/README.md) for differences from the HTML study.
+
+## Earlier design prototype
+
+
+
+An interactive design prototype for a personal video player. The planned desktop app uses MyGo Native and libmpv. This study remains available for comparison.
 
 ![Home](docs/home.jpg)
 

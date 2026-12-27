@@ -1,0 +1,21 @@
+# tonton
+
+Native desktop video player, 0.1.0. The Go app uses MyGo and the platform media backend (GStreamer on Linux). The HTML study in mockup/ is separate. The native app does not load a browser, download artwork or include demo films.
+
+On Debian 13 amd64 install the .deb with apt. Launch tonton and choose + → Open folder or Local video. You can also pass paths on the command line. Click artwork to inspect, hover for Play, right-click to save or add to playlists. Space pauses, arrows seek ten seconds and Escape returns. Use Settings to refresh after file changes.
+
+The index is rebuilt from selected paths at launch. FFmpeg and ffprobe generate local artwork and duration caches. Name episodes like Series.S01E02.mp4 and optional artwork Series.S01E02.jpg. Library paths, watch history, resume positions and cached frames are ordinary local files in the user config directory under tonton. Use a single instance. Stream URLs are not saved to the library. Only open trusted media and URLs. Format and stream support depend on installed codecs.
+
+Build with Go 1.27.3 and run go test ./... or MEDIA=1 go test ./... for the FFmpeg and GStreamer integration test. Run sh packaging/debian.sh for a Debian package. Linux is the tested build target. Screenshots use sample artwork for demonstration only.
+
+This first build does not include Telegram, online metadata, automatic folder watching, explicit subtitle/audio track selection or full parity with the prototype.
+
+## Native milestones
+
+[Home](docs/home.jpg) / [Light](docs/light.jpg) / [Details](docs/panel.jpg) / [Context menu](docs/menu.jpg) / [Runtime](docs/dropdown.jpg) / [Player with silent test pattern](docs/player.jpg)
+
+The shell and panel tests use the MyGo headless renderer. Set SHOTS=1 only in a development environment with a writable /mnt/data folder and local demo stills. Regular tests do not need those stills.
+
+## Comparison with Nada 0.3.30
+
+Shared design decisions include Onest, a narrow navigation rail, a 6 px panel gap, local-first artwork and a settings file. The sidebar uses 180 ms, details 200 ms and menus 140 ms. Reduced motion skips them. Theme colors switch immediately. The catalog pages through 30 local entries at a time. Unlike Nada, this version has manual refresh instead of a watcher, a basic playlist queue, no desktop media bus or connected account, and no release automation. Benchmarking actual display smoothness on Wayland is still pending.
