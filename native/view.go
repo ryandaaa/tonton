@@ -52,7 +52,7 @@ func (s screen) motionValue(b ui.Element, k string, on bool, d int) float32 {
 	if on {
 		v = 1
 	}
-	if s.c.Preferences().ReduceMotion {
+	if s.ReducedMotion || s.c.Preferences().ReduceMotion {
 		return v
 	}
 	return b.Animate(k, v, time.Duration(d)*time.Millisecond)
@@ -86,6 +86,15 @@ func (a *app) detail(k string) {
 }
 func (a *app) view(c *ui.Context) {
 	w, h := c.Size()
+	z := a.Zoom
+	if z < .75 || z > 2 {
+		z = 1
+	}
+	limit := max(float32(.75), min(w*c.Zoom()/720, h*c.Zoom()/525))
+	if effective := min(z, limit); c.Zoom() != effective {
+		c.SetZoom(effective)
+		w, h = c.Size()
+	}
 	s := screen{a, c, ui.Hex("#202735"), ui.Hex("#16181d"), ui.Hex("#272d38"), ui.Hex("#f1f4fa"), ui.Hex("#a6afbd"), w}
 	if a.Light {
 		s.bg, s.paper, s.soft, s.ink, s.mut = ui.Hex("#e1eaf5"), ui.Hex("#fafbfe"), ui.Hex("#edf0f6"), ui.Hex("#19202b"), ui.Hex("#657185")
@@ -149,7 +158,13 @@ func (a *app) view(c *ui.Context) {
 					ui.TextInput(c, &a.query).Font("Onest").Label("Search videos").Placeholder("Search movies, series and folders").Grow(1).Background(s.soft).TextColor(s.ink).BorderWidth(0)
 				})
 				s.icon("Add", func() { a.popup("Add video", "", w-300, 66) })
-				s.icon("Theme", func() { a.Light = !a.Light; a.theme(); a.save() })
+				s.icon("Theme", func() {
+					if a.Light {
+						a.setTheme("Dark")
+					} else {
+						a.setTheme("Light")
+					}
+				})
 			})
 			if a.notice != "" {
 				ui.Row(c).AlignItems(ui.Center).Children(func() {
@@ -672,22 +687,39 @@ func (s screen) player() {
 	if !a.opened && c.Shortcut(0, ui.KeyUp) {
 		a.Volume = min(1, a.Volume+.05)
 		p.SetVolume(a.Volume)
+		a.volumeHUD(time.Now())
 		a.save()
 		a.motion = time.Now()
 	}
 	if !a.opened && c.Shortcut(0, ui.KeyDown) {
 		a.Volume = max(0, a.Volume-.05)
 		p.SetVolume(a.Volume)
+		a.volumeHUD(time.Now())
 		a.save()
 		a.motion = time.Now()
 	}
 	secs, d := p.Position().Seconds(), p.Duration().Seconds()
-	jump := func(sec float64) { p.Seek(time.Duration(max(0, min(d, sec)) * 1e9)); a.motion = time.Now() }
-	if c.Shortcut(0, ui.KeyLeft) {
-		jump(secs - 10)
+	jump := func(sec float64, relative bool) {
+		now := time.Now()
+		base := a.seekBase(secs, now)
+		target := max(0, min(d, sec))
+		var delta *float64
+		if relative {
+			change := target - base
+			delta = &change
+		}
+		p.Seek(time.Duration(target * 1e9))
+		a.seekHUD(target, delta, now)
+		a.motion = now
 	}
-	if c.Shortcut(0, ui.KeyRight) {
-		jump(secs + 10)
+	step := func(seconds float64) {
+		jump(a.seekBase(secs, time.Now())+seconds, true)
+	}
+	if !a.opened && c.Shortcut(0, ui.KeyLeft) {
+		step(-10)
+	}
+	if !a.opened && c.Shortcut(0, ui.KeyRight) {
+		step(10)
 	}
 	if time.Since(a.last) > 5*time.Second && a.loaded && a.now != "" {
 		a.Pos[a.now] = secs
@@ -726,33 +758,37 @@ func (s screen) player() {
 					s.txt(clock(secs), 14)
 					a.seek = secs
 					if ui.Slider(c, &a.seek, 0, math.Max(d, 1)).Grow(1).Label("Seek").Changed() {
-						jump(a.seek)
+						jump(a.seek, false)
 					}
 					s.txt(clock(d), 14)
 				})
 				ui.Row(c).Gap(14).AlignItems(ui.Center).Children(func() {
-					s.btn("−10", func() { jump(secs - 10) })
+					s.btn("−10", func() { step(-10) })
 					n := "Play"
 					if p.Playing() {
 						n = "Pause"
 					}
 					s.icon(n, togglePlay)
-					s.btn("+10", func() { jump(secs + 10) })
+					s.btn("+10", func() { step(10) })
 					s.txt("Volume", 13)
 					if ui.Slider(c, &a.Volume, 0, 1).Width(115).Changed() {
 						p.SetVolume(a.Volume)
+						a.volumeHUD(time.Now())
+						a.save()
 					}
 					ui.Column(c).Grow(1)
 					s.btn(fmt.Sprint(a.Rate, "×"), func() {
 						rates := []float64{.75, 1, 1.25, 1.5, 2}
 						a.Rate = rates[(slices.Index(rates, a.Rate)+1)%len(rates)]
 						p.SetRate(a.Rate)
+						a.save()
 					})
 					s.btn("Audio & subtitles", func() { a.popup("Audio & subtitles", "", s.w-290, h-390) })
 					s.icon("Expand", func() { a.setFullscreen(!a.full) })
 				})
 			})
 		}
+		s.drawHUD(s.w, h)
 		if msg := a.playerNotice(); msg != "" {
 			ui.Row(c).Absolute().Top(90).Left(24).Background(ui.RGBA(0, 0, 0, .8)).Radius(8).Padding(8, 14).Children(func() { s.txt(msg, 14) })
 		}

@@ -3,9 +3,7 @@ package main
 import (
 	"fmt"
 	"github.com/egoist/mygo/ui"
-	"path/filepath"
 	"regexp"
-	"slices"
 )
 
 var categories = []string{"All", "Movies", "TV Shows", "Other"}
@@ -141,25 +139,4 @@ func (s screen) empty() {
 			}
 		})
 	})
-}
-func (s screen) settings() {
-	s.txt("Settings", 26)
-	for _, v := range []struct {
-		title, value string
-		fn           func()
-	}{
-		{"Appearance", map[bool]string{true: "Light", false: "Dark"}[s.Light], func() { s.Light = !s.Light; s.theme(); s.save() }},
-		{"Playback speed", fmt.Sprintf("%g×", s.Rate), func() { s.popup("Playback speed", "", s.w-190, 235) }},
-		{"Library", "Refresh", s.refresh},
-	} {
-		ui.Row(s.c).AlignItems(ui.Center).Padding(8, 0).Children(func() { s.txt(v.title, 16).Grow(1); s.btn(v.value, v.fn) })
-	}
-	s.txt("Video folders", 19)
-	if len(s.Roots) == 0 {
-		s.txt("No folder selected", 14).TextColor(s.mut)
-	}
-	for _, root := range slices.Clone(s.Roots) {
-		s.txt(filepath.Clean(root), 14).Tooltip(root)
-	}
-	s.btn("Add folder", func() { s.choose(true) })
 }

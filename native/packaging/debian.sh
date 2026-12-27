@@ -13,7 +13,7 @@ cp README.md fonts/*OFL.txt "$work/usr/share/doc/tonton/"
 cp -r licenses "$work/usr/share/doc/tonton/"
 cat >"$work/DEBIAN/control" <<'CONTROL'
 Package: tonton
-Version: 0.1.2
+Version: 0.1.3
 Section: video
 Priority: optional
 Architecture: amd64
@@ -23,4 +23,4 @@ Recommends: xdg-desktop-portal, gstreamer1.0-plugins-bad
 Description: Native video player for personal video collections
  Local library, playlists and stream playback in a desktop player.
 CONTROL
-dpkg-deb -Zgzip --root-owner-group --build "$work" "$out/tonton_0.1.2_amd64.deb"
+dpkg-deb -Zgzip --root-owner-group --build "$work" "$out/tonton_0.1.3_amd64.deb"

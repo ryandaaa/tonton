@@ -1,6 +1,6 @@
 # tonton
 
-Native desktop video player, 0.1.2. The Go app uses MyGo and the platform media backend (GStreamer on Linux). The HTML study in mockup/ is separate. The native app does not load a browser, download artwork or include demo films.
+Native desktop video player, 0.1.3. The Go app uses MyGo and the platform media backend (GStreamer on Linux). The HTML study in mockup/ is separate. The native app does not load a browser, download artwork or include demo films.
 
 On Debian 13 amd64 install the .deb with apt. Launch tonton and choose + → Open folder or Local video. You can also pass paths on the command line. Click artwork to inspect, hover for Play, right-click to save or add to playlists. Space pauses, left/right seek ten seconds and up/down adjust volume by 5%. Enter toggles fullscreen during playback, F11 toggles it throughout the app, and Escape leaves fullscreen or returns to the library. Right-click the video or use Audio & subtitles to choose a local audio file or SRT/VTT subtitles. Use Settings to refresh after file changes.
 
@@ -29,3 +29,7 @@ On local decoder failure, Compatibility copy converts the first video and option
 ## 0.1.2
 
 External SRT and WebVTT subtitles are rendered as plain text and follow playback time, including after seeking. Styling and embedded subtitle tracks are not supported. External audio replaces the original audio through a temporary local MKV prepared by FFmpeg. Video is copied and audio is encoded to AAC. Preparation needs free disk space and works with local videos only. Playback position and pause state are preserved when switching. The temporary file is removed on normal close. A crash can leave a tonton-audio-*.mkv file in the system temporary directory.
+
+## 0.1.3
+
+Playback shows a brief volume or seek indicator. Repeated seek presses accumulate while the decoder catches up. Settings include System, Light and Dark themes, interface scale from 75% to 200%, reduced motion, playback speed and volume, and local library source management. Scale is limited by the available window size. Preferences are saved locally. System motion follows the desktop's reduced-motion preference.

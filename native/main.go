@@ -47,6 +47,9 @@ type state struct {
 	Pos                                map[string]float64
 	When                               map[string]int64
 	Light, Wide                        bool
+	ThemeMode                          string
+	Zoom                               float32
+	ReducedMotion                      bool
 	Volume, Rate                       float64
 }
 type app struct {
@@ -56,6 +59,7 @@ type app struct {
 	audioPath, subtitlePath      string
 	cues                         []subtitleCue
 	pausedOnLoad                 bool
+	hud                          playerHUD
 	cancel                       context.CancelFunc
 	state
 	dir, page, query, notice, chosen, menu, subject, draft, collection, folder, series, now string
@@ -78,6 +82,15 @@ func newApp(dir string) *app {
 		if e == nil && json.Unmarshal(b, &a.state) != nil {
 			panic("Cannot read library.json. Original file retained.")
 		}
+	}
+	if a.ThemeMode != "System" && a.ThemeMode != "Light" && a.ThemeMode != "Dark" {
+		a.ThemeMode = "Dark"
+		if a.Light {
+			a.ThemeMode = "Light"
+		}
+	}
+	if a.Zoom != 0 && (a.Zoom < .75 || a.Zoom > 2) {
+		a.Zoom = 0
 	}
 	if len(a.Names) > 0 {
 		a.collection = a.Names[0]
@@ -125,6 +138,12 @@ func main() {
 		a.win = mygo.NewWindow(mygo.WindowOptions{Title: "tonton", Width: 1340, Height: 860, MinWidth: 780, MinHeight: 560, Content: ui.View(a.view)})
 		a.win.OnLeaveFullScreen(func() { a.full = false })
 		a.theme()
+		mygo.Theme.OnUpdated(func() {
+			if a.ThemeMode == "System" && a.Light == mygo.Theme.IsDark() {
+				a.theme()
+				a.win.Invalidate()
+			}
+		})
 		a.refresh()
 	})
 	if e := mygo.App.Run(); e != nil {
@@ -145,7 +164,20 @@ func (a *app) theme() {
 	if a.Light {
 		t, b, f = mygo.ThemeLight, "#e1eaf5", "#19202b"
 	}
-	mygo.Theme.SetSource(t)
+	if a.ThemeMode == "System" {
+		t = mygo.ThemeSystem
+		if mygo.Theme.Source() != t {
+			mygo.Theme.SetSource(t)
+		}
+		a.Light = mygo.Theme.IsDark() == false
+		b, f = "#202735", "#f1f4fa"
+		if a.Light {
+			b, f = "#e1eaf5", "#19202b"
+		}
+	}
+	if mygo.Theme.Source() != t {
+		mygo.Theme.SetSource(t)
+	}
 	a.win.SetWindowButtonsTheme(t)
 	a.win.SetBackgroundColor(b)
 	if e := mygo.Theme.SetGTKCSS(fmt.Sprintf("headerbar.titlebar, window > .titlebar, headerbar.titlebar:backdrop, window > .titlebar:backdrop {background-image:none;background-color:%s;color:%s;border:none;border-bottom-width:0;box-shadow:none;outline:none;} .titlebar label, .titlebar button {color:%s;text-shadow:none;}", b, f, f)); e != nil {
@@ -345,6 +377,7 @@ func (a *app) openVideo(k, path string) {
 	a.save()
 }
 func (a *app) stop() {
+	a.hud = playerHUD{}
 	a.cancelTrack()
 	a.audioPath, a.subtitlePath = "", ""
 	a.cues = nil
