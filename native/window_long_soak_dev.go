@@ -63,7 +63,7 @@ func (a *app) startWindowLongSoak() {
 	var target, startPos time.Duration
 	var previousConsumed uint64
 	var oldClosed <-chan struct{}
-	var seeks, reopens, switches, fullscreenChanges int
+	var seeks, reopens, switches, switchIntents, fullscreenChanges int
 	var maxDrops, peak int64
 	dropReportingComplete := true
 	var requestedTrack int64
@@ -118,7 +118,7 @@ func (a *app) startWindowLongSoak() {
 		}
 		peak = max(peak, smokeRSS())
 		if time.Now().After(nextLog) {
-			fmt.Printf("NATIVE_SOAK elapsed=%v seeks=%d reopens=%d switches=%d fullscreen=%d peak_RSS_kib=%d max_decoder_output_drops=%d\n", time.Since(begin).Round(time.Second), seeks, reopens, switches, fullscreenChanges, peak, maxDrops)
+			fmt.Printf("NATIVE_SOAK elapsed=%v seeks=%d reopens=%d switch_sequences=%d switch_intents=%d fullscreen=%d peak_RSS_kib=%d max_decoder_output_drops=%d\n", time.Since(begin).Round(time.Second), seeks, reopens, switches, switchIntents, fullscreenChanges, peak, maxDrops)
 			if memoryDiagnostic {
 				logNativeMemory("running", time.Since(begin), reopens, peak)
 			}
@@ -132,7 +132,7 @@ func (a *app) startWindowLongSoak() {
 				}
 				wall := time.Since(begin)
 				finish := func() {
-					fmt.Printf("NATIVE_SOAK_OK wall=%v seeks=%d reopens=%d switches=%d fullscreen=%d peak_RSS_kib=%d max_decoder_output_drops=%d drop_reporting_complete=%v\n", wall, seeks, reopens, switches, fullscreenChanges, peak, maxDrops, dropReportingComplete)
+					fmt.Printf("NATIVE_SOAK_OK wall=%v seeks=%d reopens=%d switch_sequences=%d switch_intents=%d fullscreen=%d peak_RSS_kib=%d max_decoder_output_drops=%d drop_reporting_complete=%v\n", wall, seeks, reopens, switches, switchIntents, fullscreenChanges, peak, maxDrops, dropReportingComplete)
 					a.win.Close()
 				}
 				if !memoryDiagnostic {
@@ -195,16 +195,30 @@ func (a *app) startWindowLongSoak() {
 				p.Play()
 				if seeks%3 == 0 {
 					requestedTrack = 0
+					var originalTrack int64
 					for _, track := range p.Tracks() {
-						if track.Kind == "audio" && !track.Selected {
+						if track.Kind != "audio" {
+							continue
+						}
+						if track.Selected {
+							originalTrack = track.ID
+						} else if requestedTrack == 0 {
 							requestedTrack = track.ID
-							break
 						}
 					}
-					if requestedTrack == 0 || !p.SelectTrack("audio", requestedTrack) {
-						fail("track option unavailable")
+					// Submit the complete selection sequence before any
+					// native reply, exercising coalescing and the reply-ordered
+					// lane. Intents are not a count of native transitions. The
+					// last requested identity must remain selected after a
+					// steady native playback interval, not just transiently.
+					if requestedTrack == 0 || originalTrack == 0 ||
+						!p.SelectTrack("audio", requestedTrack) ||
+						!p.SelectTrack("audio", originalTrack) ||
+						!p.SelectTrack("audio", requestedTrack) {
+						fail("track sequence unavailable")
 						return
 					}
+					switchIntents += 3
 					phase = 2
 					phaseAt = time.Now()
 				} else {
@@ -242,6 +256,18 @@ func (a *app) startWindowLongSoak() {
 			if p.Position() < startPos+4*time.Second || diag.UIConsumed < previousConsumed+20 {
 				fail("steady native playback did not advance/consume frames")
 				return
+			}
+			if seeks%3 == 0 {
+				settled := false
+				for _, track := range p.Tracks() {
+					if track.Kind == "audio" && track.ID == requestedTrack && track.Selected {
+						settled = true
+					}
+				}
+				if !settled {
+					fail("last requested audio track did not remain selected")
+					return
+				}
 			}
 			if seeks%5 == 0 && a.win.IsFullScreen() != requestedFullscreen {
 				fail("fullscreen transition not observed")
