@@ -74,3 +74,16 @@ func TestLibraryFullSortSearchAndNativeMenu(t *testing.T) {
 		t.Fatalf("fallback token search: %v", rows)
 	}
 }
+
+func TestEpisodeDisplayName(t *testing.T) {
+	for _, tc := range []struct{ path, code, want string }{
+		{"Night.Transit.S01E03.mp4", "S01E03", "Episode 3"},
+		{"Night.Transit.S01E04.The_Last_Train.1080p.WEB-DL.mkv", "S01E04", "Episode 4  The Last Train"},
+		{"Night.Transit.S01E05.1080p.mkv", "S01E05", "Episode 5"},
+		{"Night.Transit.S02E12.mkv", "S02E12", "Episode 12"},
+	} {
+		if got := episodeDisplayName(tc.path, tc.code); got != tc.want {
+			t.Fatalf("%s: got %q want %q", tc.path, got, tc.want)
+		}
+	}
+}

@@ -63,7 +63,7 @@ type stateStore struct {
 }
 
 func defaultState() state {
-	return state{Version: stateSchemaVersion, Volume: .75, Rate: 1, Lists: map[string][]string{}, Pos: map[string]float64{}, When: map[string]int64{}}
+	return state{Version: stateSchemaVersion, Volume: .75, Rate: 1, Lists: map[string][]string{}, Pos: map[string]float64{}, When: map[string]int64{}, Watched: map[string]bool{}}
 }
 func statePathOK(s string) bool {
 	return s != "" && len(s) <= maxStatePathBytes && utf8.ValidString(s) && !strings.ContainsRune(s, 0)
@@ -110,6 +110,9 @@ func normalizeState(s state) (state, error) {
 	}
 	if s.When == nil {
 		s.When = map[string]int64{}
+	}
+	if s.Watched == nil {
+		s.Watched = map[string]bool{}
 	}
 	if s.ThemeMode == "" {
 		s.ThemeMode = "Dark"
@@ -195,7 +198,7 @@ func normalizeState(s state) (state, error) {
 			}
 		}
 	}
-	if len(s.Pos) > maxStateEntries || len(s.When) > maxStateEntries {
+	if len(s.Pos) > maxStateEntries || len(s.When) > maxStateEntries || len(s.Watched) > maxStateEntries {
 		return state{}, errors.New("state history limit")
 	}
 	for path, pos := range s.Pos {
@@ -206,6 +209,11 @@ func normalizeState(s state) (state, error) {
 	for path, when := range s.When {
 		if !statePathOK(path) || !charge(path, 32) || when < 0 || when > 253402300799 {
 			return state{}, errors.New("invalid history timestamp")
+		}
+	}
+	for path := range s.Watched {
+		if !statePathOK(path) || !charge(path, 12) {
+			return state{}, errors.New("invalid watched path")
 		}
 	}
 	return s, nil

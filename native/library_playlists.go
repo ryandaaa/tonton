@@ -126,7 +126,7 @@ func (a *app) seriesResume(ids []string) string {
 	var members map[string]bool
 	checked := 0
 	for _, k := range a.Recent {
-		if a.Pos[k] <= 0 {
+		if a.Pos[k] <= 0 || a.Watched[k] {
 			continue
 		}
 		checked++
@@ -142,13 +142,35 @@ func (a *app) seriesResume(ids []string) string {
 	}
 	return ""
 }
+
+// Continue a partly watched series even if its last episode reached EOF.
+// A saved partial episode wins; otherwise use the first unwatched episode
+// in the complete ordered series. No progress is inferred from history alone.
+func (a *app) seriesContinue(ids []string) string {
+	if resume := a.seriesResume(ids); resume != "" {
+		return resume
+	}
+	firstUnwatched := ""
+	anyWatched := false
+	for _, id := range ids {
+		if a.Watched[id] {
+			anyWatched = true
+		} else if firstUnwatched == "" {
+			firstUnwatched = id
+		}
+	}
+	if anyWatched {
+		return firstUnwatched
+	}
+	return ""
+}
 func (a *app) startSeriesQueue(from string, resume bool) bool {
 	if a.page != "Library" || a.series == "" || a.query != "" {
 		return false
 	}
 	rows := a.visibleLibraryIDs()
 	if from == "" && resume {
-		from = a.seriesResume(rows)
+		from = a.seriesContinue(rows)
 	}
 	return a.startOrderedQueue(rows, from)
 }
@@ -170,6 +192,7 @@ func (a *app) playFromStart(k string) bool {
 		return false
 	}
 	a.Pos[k] = 0
+	delete(a.Watched, k)
 	a.save()
 	return true
 }

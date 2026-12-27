@@ -265,7 +265,7 @@ func (s screen) cover(k string, w, h float32, big bool) {
 						if canPlay {
 							if s.page == "Library" && s.series != "" && s.query == "" {
 								label := "Play"
-								if s.seriesResume(s.visibleLibraryIDs()) != "" {
+								if s.seriesContinue(s.visibleLibraryIDs()) != "" {
 									label = "Continue"
 								}
 								z.btn(label, func() { s.startSeriesQueue("", true) })
@@ -289,7 +289,7 @@ func (s screen) cover(k string, w, h float32, big bool) {
 		} else if canPlay && b.Hovered() {
 			ui.Row(c).Absolute().Right(9).Bottom(9).Radius(20).Background(ui.RGBA(0, 0, 0, .7)).Children(func() { z := s; z.ink = ui.Hex("#ffffff"); z.icon("Play", func() { s.playVisible(k) }) })
 		}
-		if !grouped && f.Seconds > 0 && s.Pos[k] > 0 {
+		if !grouped && !s.Watched[k] && f.Seconds > 0 && s.Pos[k] > 0 {
 			ui.Row(c).Absolute().Left(0).Bottom(0).Width(w * min(1, float32(s.Pos[k]/f.Seconds))).Height(4).Background(ui.Hex("#ffffff"))
 		}
 	})
@@ -315,7 +315,9 @@ func (s screen) grid(ids []string) {
 							v += "  " + filepath.Base(filepath.Dir(stat.folder)) + "/" + filepath.Base(stat.folder)
 						}
 					}
-					if f.Seconds > 0 && !s.aggregate(k) {
+					if !s.aggregate(k) && s.Watched[k] {
+						v += "    Watched"
+					} else if f.Seconds > 0 && !s.aggregate(k) {
 						if s.Pos[k] > 0 {
 							v += fmt.Sprintf("    %.0fm left", math.Ceil(max(0, f.Seconds-s.Pos[k])/60))
 						} else {
@@ -375,7 +377,7 @@ func (s screen) content() {
 				})
 				var next []string
 				for _, k := range a.Recent {
-					if _, ok := a.items[k]; ok && a.Pos[k] > 0 {
+					if _, ok := a.items[k]; ok && a.Pos[k] > 0 && !a.Watched[k] {
 						next = append(next, k)
 						if len(next) >= s.columns() {
 							break
@@ -424,7 +426,7 @@ func (s screen) content() {
 					all := a.visibleLibraryIDs()
 					// Header/series queue stay independent of the displayed page.
 					hero := all[0]
-					if resume := a.seriesResume(all); resume != "" {
+					if resume := a.seriesContinue(all); resume != "" {
 						hero = resume
 					}
 					s.cover(hero, s.w, max(288, s.w*.31), true)
@@ -439,8 +441,10 @@ func (s screen) content() {
 						}
 						ui.Row(c.Key(k)).AlignItems(ui.Center).Gap(14).Children(func() {
 							s.cover(k, 160, 88, false)
-							s.txt(f.Ep, 15)
-							s.txt(filepath.Base(k), 14).Grow(1)
+							s.txt(episodeDisplayName(k, f.Ep), 15).Grow(1).Tooltip(filepath.Base(k))
+							if a.Watched[k] {
+								s.txt("Watched", 12).TextColor(s.mut)
+							}
 							if !a.libraryPathUnavailable(k) {
 								s.icon("Play", func() { a.startSeriesQueue(k, false) })
 							}
@@ -513,7 +517,9 @@ func (s screen) details(w float32) {
 		ui.Text(c, f.Name).Font("Bold").FontSize(24).TextColor(s.ink)
 		s.txt(strings.TrimSpace(f.Ep+"    "+clock(f.Seconds)), 14).TextColor(s.mut)
 		label := "Play"
-		if a.Pos[k] > 0 {
+		if a.Watched[k] {
+			label = "Play again"
+		} else if a.Pos[k] > 0 {
 			label = "Resume"
 		}
 		unavailable := a.libraryPathUnavailable(k)
@@ -685,6 +691,14 @@ func (s screen) overlay(t, w, h float32) {
 						item("Play from start", func() { a.playFromStart(k) })
 					}
 				}
+				if a.Watched[k] {
+					item("Mark as unwatched", func() { a.markWatched(k, false) })
+				} else {
+					item("Mark as watched", func() { a.markWatched(k, true) })
+					if a.Pos[k] > 0 {
+						item("Clear progress", func() { a.markWatched(k, false) })
+					}
+				}
 				s.saveButton(k)
 				item("Add to playlist", func() { a.popup("Add to playlist", k, a.x, a.y) })
 				if a.page == "Playlists" && a.query == "" {
@@ -762,6 +776,7 @@ func (s screen) player() {
 	}
 	if p.Ready() && !a.loaded {
 		a.loaded = true
+		a.motion = c.Now()
 		if advanced := a.advanced(); advanced != nil {
 			advanced.SubtitleAppearance(a.SubStyle)
 			if a.pendingSidecar != "" {
@@ -775,7 +790,7 @@ func (s screen) player() {
 			p.Pause()
 			a.pausedOnLoad = false
 		}
-		if a.now != "" && a.Pos[a.now] > 0 {
+		if a.now != "" && !a.Watched[a.now] && a.Pos[a.now] > 0 {
 			p.Seek(time.Duration(a.Pos[a.now] * 1e9))
 		}
 	}
@@ -795,7 +810,7 @@ func (s screen) player() {
 		} else {
 			p.Play()
 		}
-		a.motion = time.Now()
+		a.motion = c.Now()
 	}
 	if !a.opened && c.Shortcut(0, ui.KeyEnter) {
 		a.setFullscreen(!a.full)
@@ -838,7 +853,7 @@ func (s screen) player() {
 		}
 		p.Seek(time.Duration(target * 1e9))
 		a.seekHUD(target, delta, now)
-		a.motion = now
+		a.motion = c.Now()
 	}
 	step := func(seconds float64) {
 		jump(a.seekBase(secs, time.Now())+seconds, true)
@@ -850,7 +865,7 @@ func (s screen) player() {
 		step(10)
 	}
 	if time.Since(a.last) > 5*time.Second && a.loaded && a.now != "" {
-		a.Pos[a.now] = secs
+		a.recordPlaybackProgress(a.now, secs, false)
 		a.last = time.Now()
 		a.save()
 	}
@@ -859,15 +874,18 @@ func (s screen) player() {
 	if over && (x != a.mx || y != a.my) {
 		a.mx = x
 		a.my = y
-		a.motion = time.Now()
+		a.motion = c.Now()
 	}
 	_, h := c.Size()
-	visible := !p.Playing() || time.Since(a.motion) < 3*time.Second || y > h-115
+	visible := !p.Playing() || a.opened || c.Now().Sub(a.motion) < 3*time.Second || over && (y < 96 || y > h-115)
 	alpha := s.motionValue(root, "chrome", visible, 160)
 	root.Children(func() {
 		video := p.Surface(c, s.w, h).OnClick(togglePlay)
 		if video.RightClicked() {
 			a.popup("Audio & subtitles", "", x, y)
+		}
+		if a.full && !visible && !a.opened && alpha <= 0 {
+			video.Cursor(ui.CursorNone)
 		}
 		if a.advanced() == nil {
 			if sub := a.activeSubtitle(p.Position() - a.subtitleDelay); sub != "" {

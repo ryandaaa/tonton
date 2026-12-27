@@ -2,6 +2,7 @@ package main
 
 import (
 	"cmp"
+	"fmt"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -130,4 +131,26 @@ func (a *app) seriesCardInfo(key string) seriesCardStat {
 		}
 	}
 	return index.groups[seriesIdentity(key, a.items[key].Name)]
+}
+
+// Episode rows need not repeat the show's name, season code and extension.
+// The exact original filename remains available as a tooltip. Only a
+// filename suffix before common release/encoding tags is treated as a title.
+var episodeReleaseToken = regexp.MustCompile(`(?i)(?:^| )(?:[0-9]{3,4}p|4k|web[- ]?(?:dl|rip)|blu[- ]?ray|hdr10?|x26[45]|h26[45]|hevc|avc|aac|ddp|remux)(?: |$)`)
+
+func episodeDisplayName(path, code string) string {
+	label := fmt.Sprintf("Episode %d", epIndex(code)%1000)
+	base := strings.NewReplacer(".", " ", "_", " ").Replace(strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)))
+	match := ep.FindStringIndex(base)
+	if match == nil {
+		return label
+	}
+	title := strings.Trim(base[match[1]:], " -")
+	if release := episodeReleaseToken.FindStringIndex(title); release != nil {
+		title = strings.Trim(title[:release[0]], " -")
+	}
+	if title != "" {
+		label += "  " + title
+	}
+	return label
 }

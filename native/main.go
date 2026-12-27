@@ -38,6 +38,7 @@ type state struct {
 	Lists                              map[string][]string
 	Pos                                map[string]float64
 	When                               map[string]int64
+	Watched                            map[string]bool `json:"Watched,omitempty"`
 	Light, Wide                        bool
 	ThemeMode                          string
 	PlaybackBackend                    string
@@ -379,10 +380,7 @@ func (a *app) stop() {
 		return
 	}
 	if a.loaded && a.now != "" {
-		a.Pos[a.now] = a.p.Position().Seconds()
-		if a.p.Ended() {
-			a.Pos[a.now] = 0
-		}
+		a.recordPlaybackProgress(a.now, a.p.Position().Seconds(), a.p.Ended())
 	}
 	a.p.Close()
 	a.releaseMediaTemp(a.p)

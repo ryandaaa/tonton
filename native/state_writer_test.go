@@ -32,6 +32,7 @@ func TestStateWriterCoalescesImmutableSnapshots(t *testing.T) {
 	original.Lists["playlist"] = []string{"one", "two"}
 	original.Pos["one"] = 12
 	original.When["one"] = 100
+	original.Watched["finished"] = true
 	if seq := w.submit(original); seq != 1 {
 		t.Fatal(seq)
 	}
@@ -49,6 +50,8 @@ func TestStateWriterCoalescesImmutableSnapshots(t *testing.T) {
 	original.Lists["playlist"][0] = "replaced"
 	original.Pos["one"] = 999
 	original.When["one"] = 222
+	delete(original.Watched, "finished")
+	original.Watched["new-finished"] = true
 	var last uint64
 	for i := 0; i < 200; i++ {
 		original.Volume = float64(i) / 200
@@ -67,10 +70,10 @@ func TestStateWriterCoalescesImmutableSnapshots(t *testing.T) {
 		t.Fatalf("expected coalesced two writes, got %d", len(calls))
 	}
 	first, final := calls[0], calls[1]
-	if first.Roots[0] != "root-old" || first.Files[0] != "file-old" || first.Saved[0] != "saved-old" || first.Recent[0] != "recent-old" || first.Names[0] != "playlist" || !slices.Equal(first.Lists["playlist"], []string{"one", "two"}) || first.Pos["one"] != 12 || first.When["one"] != 100 {
+	if first.Roots[0] != "root-old" || first.Files[0] != "file-old" || first.Saved[0] != "saved-old" || first.Recent[0] != "recent-old" || first.Names[0] != "playlist" || !slices.Equal(first.Lists["playlist"], []string{"one", "two"}) || first.Pos["one"] != 12 || first.When["one"] != 100 || !first.Watched["finished"] || first.Watched["new-finished"] {
 		t.Fatal("first snapshot mutated", first)
 	}
-	if final.Roots[0] != "root-new" || final.Lists["playlist"][0] != "replaced" || final.Pos["one"] != 999 || final.Volume != 199.0/200 {
+	if final.Roots[0] != "root-new" || final.Lists["playlist"][0] != "replaced" || final.Pos["one"] != 999 || final.Volume != 199.0/200 || final.Watched["finished"] || !final.Watched["new-finished"] {
 		t.Fatal("latest snapshot lost", final)
 	}
 	if w.submit(original) != 0 {

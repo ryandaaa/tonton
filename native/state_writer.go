@@ -24,6 +24,7 @@ func cloneState(v state) state {
 	}
 	v.Pos = maps.Clone(v.Pos)
 	v.When = maps.Clone(v.When)
+	v.Watched = maps.Clone(v.Watched)
 	return v
 }
 
