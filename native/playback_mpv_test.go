@@ -287,15 +287,17 @@ func TestAdvancedHiddenAndResize(t *testing.T) {
 	a, tt, _ := matrixOpen(t, d, path)
 	p := a.p.(*mpvPlayer)
 	before := p.Position()
-	// No UI frames are built during this interval: playback remains active
-	// but the backend should stop the expensive visible-pixel rendering.
+	// Exercise the same explicit backend visibility call used by native
+	// minimize/hide events, rather than treating a slow redraw as hidden.
+	p.SetSurfaceHidden(true)
 	time.Sleep(1500 * time.Millisecond)
 	if (p.rendererKind == "sw" && p.hiddenSkipped.Load() == 0) || p.Position() < before+700*time.Millisecond {
 		t.Fatalf("hidden playback: %v, skips %d", p.Position()-before, p.hiddenSkipped.Load())
 	}
 	previous := p.frameCount.Load()
+	p.SetSurfaceHidden(false)
 	tt.SetSize(1117, 701)
-	waitAdvanced(t, a, tt, "visible frame after hidden resize", func() bool { return p.frameCount.Load() > previous })
+	waitAdvanced(t, a, tt, "visible frame after hidden resize", func() bool { return p.frameCount.Load() > previous && !p.staleSurface.Load() })
 	target := p.target.Load()
 	w, h := int(target>>32), int(target&0xffffffff)
 	if w%16 != 0 || w > 1920 || h > 1080 || p.staleSurface.Load() {

@@ -63,6 +63,27 @@ type diagnosticPlayer interface{ Diagnostics() playbackDiagnostics }
 // Backends with asynchronously owned native teardown expose completion.
 // A temporary conversion must stay leased until the decoder releases it.
 type asynchronousClosePlayer interface{ ClosedDone() <-chan struct{} }
+
+// Native minimize/hide events, not guessed redraw cadence, determine whether
+// an expensive video surface is actually offscreen.
+type surfaceVisibilityPlayer interface{ SetSurfaceHidden(bool) }
+
+func (a *app) setSurfaceHidden(hidden bool) {
+	if p, ok := a.p.(surfaceVisibilityPlayer); ok {
+		p.SetSurfaceHidden(hidden)
+	}
+}
+func (a *app) syncSurfaceVisibility() {
+	if a.win == nil {
+		return
+	}
+	hidden := a.win.IsMinimized() || !a.win.IsVisible()
+	a.setSurfaceHidden(hidden)
+	if !hidden {
+		a.win.Invalidate()
+	}
+}
+
 type subtitleAppearance struct {
 	Size, Position              int
 	Color, Background, Encoding string

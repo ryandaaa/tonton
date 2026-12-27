@@ -1,0 +1,48 @@
+# Tonton 0.1.6 — physical device acceptance
+
+The development branch is not a stable 0.1.6 release. Hosted tests establish
+software behavior; this checklist covers evidence the container cannot provide.
+Use a disposable profile and original/synthetic or personally authorized local
+media. Never alter the only copy of a video.
+
+## Linux desktop playback
+
+1. Open a private prerelease package on Debian 13 with distro libmpv2 and
+   GStreamer installed. Record OS, Wayland/X11, GPU, driver, and package/commit.
+2. In Settings select Advanced (experimental), hardware Auto. Open a known
+   HEVC Main10 1440p or 2160p H.264 video. Playback information must report
+   actual decoder and renderer, not merely the selected preference. If it
+   reports Software, it is a software-decode result, not hardware success.
+3. Play at least 5 minutes at native resolution, fullscreen and windowed.
+   Minimize for 20 seconds with audio playing, restore, then pause and seek
+   forward/backward. Verify picture and sound, no stuck/black frames, and
+   record decoder/output drop counts separately from UI frame replacements.
+4. Repeat with hardware Off; compare against VLC using the same file,
+   display mode and device. Record visible smoothness, seek delay, CPU and
+   memory, not a comparison of unlike test environments.
+
+## Audio and subtitle device checks
+
+- Switch embedded audio tracks while video is running; verify actual audible
+  track, position continuity, stereo/multichannel behavior appropriate to the
+  connected hardware. Attach an external audio file, then select original.
+- Select a different connected audio output, such as built-in speakers and
+  headphones, using the Advanced Audio output menu. Verify audible routing
+  and returning to Default. Check disconnect/reconnect and device unavailable
+  reporting. A virtual sink pass does not establish a physical route.
+- Open an embedded and external styled ASS file, and SRT/VTT. Verify font,
+  placement, timing, seek, fullscreen, and delay/encoding changes with the
+  actual display. The original ASS styles should remain unless overridden.
+
+## Local data and recovery
+
+- Use a disposable removable folder containing test files; scan, disconnect
+  only after safe OS unmount, refresh, and reconnect. Entries should remain
+  visible as unavailable and become playable when the same source returns.
+- Run a long playback session with repeated opens, seeks, track switches,
+  pausing, minimizing/restoring and exit. Check that settings, playlist and
+  resume state survive restart. Compare the same workflow in VLC.
+- Test canceling a conversion with a disposable unsupported file. Confirm
+  original bytes remain unchanged and no new copy is adopted after cancel.
+- Record any unexpected behavior; do not mark a gate green on an unverified
+  device. No stable package or release tag until all agreed gates pass.

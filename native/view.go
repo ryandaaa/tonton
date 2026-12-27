@@ -547,6 +547,9 @@ func (s screen) overlay(t, w, h float32) {
 				}
 				if a.advanced() != nil {
 					item("Audio tracks", func() { a.popup("Audio track list", "", a.x, a.y) })
+					if _, ok := a.p.(audioOutputControls); ok {
+						item("Audio output", func() { a.popup("Audio output list", "", a.x, a.y) })
+					}
 					item("Subtitle tracks", func() { a.popup("Subtitle track list", "", a.x, a.y) })
 					if a.trackJob == nil && a.compatibilityJob == nil {
 						item("Choose audio file…", a.switchAudio)
@@ -568,6 +571,8 @@ func (s screen) overlay(t, w, h float32) {
 				}
 			case "Audio track list":
 				s.trackMenu("audio")
+			case "Audio output list":
+				s.audioOutputMenu()
 			case "Subtitle track list":
 				s.trackMenu("sub")
 			case "Track sync":

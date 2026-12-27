@@ -116,6 +116,10 @@ func main() {
 		a.thumbnails.worker = newThumbnailWorker(a, nil, nil)
 		a.win = mygo.NewWindow(mygo.WindowOptions{Title: "tonton", Width: 1340, Height: 860, MinWidth: 780, MinHeight: 560, Content: ui.View(a.view)})
 		a.win.OnLeaveFullScreen(func() { a.full = false })
+		a.win.OnMinimize(func() { a.setSurfaceHidden(true) })
+		a.win.OnHide(func() { a.setSurfaceHidden(true) })
+		a.win.OnRestore(a.syncSurfaceVisibility)
+		a.win.OnShow(a.syncSurfaceVisibility)
 		a.theme()
 		mygo.Theme.OnUpdated(func() {
 			if a.ThemeMode == "System" && a.Light == mygo.Theme.IsDark() {
@@ -311,6 +315,7 @@ func (a *app) openVideoChecked(k, path string, verify func() error, reject func(
 	a.stop()
 	a.retry, a.notice = "", ""
 	a.p = next
+	a.syncSurfaceVisibility()
 	a.originalMedia = source
 	if remote {
 		k = ""

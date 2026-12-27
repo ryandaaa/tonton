@@ -233,6 +233,7 @@ func mpvRegisterWake(ch chan struct{}) (uintptr, uintptr) {
 }
 
 type mpvSnapshot struct {
+	audioOutput                                                   audioOutputSnapshot
 	pos, dur                                                      time.Duration
 	width, height                                                 int
 	ready, ended                                                  bool
@@ -268,7 +269,7 @@ type mpvPlayer struct {
 	rendererDescription                                            string
 	rendererKind                                                   string
 	renderFailure                                                  atomic.Pointer[string]
-	lastSurfaceAt                                                  atomic.Int64
+	surfaceHidden                                                  atomic.Bool
 	staleSurface                                                   atomic.Bool
 	hiddenSkipped                                                  atomic.Uint64
 	redrawWanted, redrawDone                                       atomic.Uint64
@@ -481,6 +482,13 @@ func (p *mpvPlayer) controlLoop(path string, wakeID uintptr, remote bool) {
 	}
 	publish := func() { copyState := state; p.snapshot.Store(&copyState) }
 	send := func(action mpvAction) {
+		if action.coalesce == "audio-device" {
+			state.audioOutput = readMPVAudioOutputs(a, h)
+			if len(action.args) != 3 || !audioOutputListed(state.audioOutput.devices, action.args[2]) {
+				state.notice = "Audio output failed: device no longer available."
+				return
+			}
+		}
 		if len(outstanding) >= 128 {
 			state.notice = "Playback is busy; retry the action."
 			return
@@ -504,6 +512,7 @@ func (p *mpvPlayer) controlLoop(path string, wakeID uintptr, remote bool) {
 	ticker := time.NewTicker(40 * time.Millisecond)
 	defer ticker.Stop()
 	nextTracks := time.Time{}
+	nextAudioOutputs := time.Time{}
 	for {
 		select {
 		case <-p.stop:
@@ -546,8 +555,13 @@ func (p *mpvPlayer) controlLoop(path string, wakeID uintptr, remote bool) {
 					}
 				} else if desc == "Add audio" || desc == "Add subtitles" {
 					state.notice = desc + " ready."
+				} else if desc == "Audio output" {
+					state.notice = "Audio output requested."
 				}
 				nextTracks = time.Time{}
+				if desc == "Audio output" {
+					nextAudioOutputs = time.Time{}
+				}
 			case mpvEndFile:
 				if ev.data != nil {
 					end := (*mpvEnd)(ev.data)
@@ -566,6 +580,7 @@ func (p *mpvPlayer) controlLoop(path string, wakeID uintptr, remote bool) {
 				state.ended = false
 				state.ready = true
 				nextTracks = time.Time{}
+				nextAudioOutputs = time.Time{}
 			case mpvPlaybackRestart:
 				// Seek completion must refresh a paused image even if the
 				// native update callback was coalesced during a hidden/resize
@@ -587,6 +602,10 @@ func (p *mpvPlayer) controlLoop(path string, wakeID uintptr, remote bool) {
 			state.height = int(a.integer(h, "video-params/h"))
 			if a.flag(h, "eof-reached") {
 				state.ended = true
+			}
+			if time.Now().After(nextAudioOutputs) {
+				state.audioOutput = readMPVAudioOutputs(a, h)
+				nextAudioOutputs = time.Now().Add(2 * time.Second)
 			}
 			if time.Now().After(nextTracks) {
 				state.tracks = readMPVTracks(a, h)
@@ -821,10 +840,9 @@ func (p *mpvPlayer) renderLoop(mode string, init chan<- error) {
 		if flags&1 == 0 && ((!resized && !stale && !forced) || !p.frameReady.Load()) {
 			continue
 		}
-		last := p.lastSurfaceAt.Load()
-		if gl == nil && p.Playing() && p.frameReady.Load() && last > 0 && time.Since(time.Unix(0, last)) > 750*time.Millisecond {
-			// No view has consumed a frame recently (for example a minimized
-			// window). Maintain decoder timing without rendering into pixels.
+		if gl == nil && p.Playing() && p.frameReady.Load() && p.surfaceHidden.Load() {
+			// The actual native window is hidden/minimized. Maintain decoder
+			// timing without rendering into visible pixels.
 			if flags&1 != 0 {
 				skip := int32(1)
 				params := []mpvRenderParam{{kind: 13, data: unsafe.Pointer(&skip)}, {}}
@@ -950,8 +968,12 @@ func (p *mpvPlayer) requestRedraw() {
 	default:
 	}
 }
+func (p *mpvPlayer) SetSurfaceHidden(hidden bool) {
+	if previous := p.surfaceHidden.Swap(hidden); previous && !hidden {
+		p.requestRedraw()
+	}
+}
 func (p *mpvPlayer) Surface(c *ui.Context, w, h float32) ui.Element {
-	p.lastSurfaceAt.Store(time.Now().UnixNano())
 	wi, hi := surfaceSize(w*c.Zoom(), h*c.Zoom())
 	target := uint64(wi)<<32 | uint64(hi)
 	if p.target.Swap(target) != target {
