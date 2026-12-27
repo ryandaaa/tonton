@@ -2,7 +2,9 @@
 set -eu
 cd "$(dirname "$0")/.."
 out=dist
-version=0.1.5
+# This development branch must not produce a binary masquerading as
+# the old stable package or the not-yet-authorized 0.1.6 release.
+version=0.1.6~dev
 if [ -n "${TONTON_DEV_VERSION:-}" ]; then
   # Prerelease test packages cannot masquerade as the stable 0.1.6.
   case "$TONTON_DEV_VERSION" in

@@ -284,6 +284,14 @@ func (a *app) libraryPathUnavailable(key string) bool {
 // without doing stat work on every visible row. Parent playback code calls
 // this before opening a new path. It detects normal mount replacement
 // between polls, not adversarial retargeting during a decoder open.
+func (a *app) libraryRootTrust(key string) (string, libraryRootRecord) {
+	root := a.mostSpecificLibraryRoot(key)
+	trust, ok := a.libraryScan.snapshot.Roots[root]
+	if !ok && a.libraryScan.previewing {
+		trust = a.libraryScan.previewRoots[root]
+	}
+	return root, trust
+}
 func (a *app) validateLibraryPlaybackPath(key string) error {
 	if key == "" || strings.HasPrefix(key, "http://") || strings.HasPrefix(key, "https://") {
 		return nil
@@ -291,15 +299,10 @@ func (a *app) validateLibraryPlaybackPath(key string) error {
 	if a.libraryPathUnavailable(key) {
 		return errors.New("Library source unavailable. Reconnect it or refresh the library.")
 	}
-	root := a.mostSpecificLibraryRoot(key)
-	old, ok := a.libraryScan.snapshot.Roots[root]
-	if !ok && a.libraryScan.previewing {
-		old, ok = a.libraryScan.previewRoots[root]
-	}
-	if ok {
-		now, e := currentLibraryRoot(root)
-		if e != nil || !old.matches(now) {
-			return errors.New("Library folder changed. Reconnect the original or remove and add the source again.")
+	root, old := a.libraryRootTrust(key)
+	if root != "" {
+		if !trustedLibraryDescendant(root, old, key) {
+			return errors.New("Library folder or file location changed. Refresh or reconnect the original source.")
 		}
 	}
 	return nil

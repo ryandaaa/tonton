@@ -192,7 +192,13 @@ func loadThumbnail(job thumbnailJob) (ui.ImageSource, int64) {
 	if !job.rootMatches() {
 		return nil, 0
 	}
-	b, e := readLibraryFile(job.art, maxPosterBytes)
+	var b []byte
+	var e error
+	if job.root != "" && !job.cacheArt {
+		b, e = readIndexedLibraryFile(job.root, job.trust, job.art, maxPosterBytes)
+	} else {
+		b, e = readLibraryFile(job.art, maxPosterBytes)
+	}
 	if e != nil || !job.rootMatches() {
 		return nil, 0
 	}

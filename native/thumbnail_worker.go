@@ -29,20 +29,15 @@ func (a *app) thumbnailJob(k, art string, large bool) thumbnailJob {
 	j.cacheArt = cacheArtPath(a.dir, art)
 	j.allowed = (a.dir == "" || allowedFilmArt(a.dir, k, art)) && (!a.libraryPathUnavailable(k) || j.cacheArt)
 	if !j.cacheArt {
-		j.root = a.mostSpecificLibraryRoot(k)
-		j.trust = a.libraryScan.snapshot.Roots[j.root]
-		if j.trust == (libraryRootRecord{}) && a.libraryScan.previewing {
-			j.trust = a.libraryScan.previewRoots[j.root]
-		}
+		j.root, j.trust = a.libraryRootTrust(k)
 	}
 	return j
 }
 func (j thumbnailJob) rootMatches() bool {
-	if j.root == "" || j.trust == (libraryRootRecord{}) {
+	if j.root == "" {
 		return true
 	}
-	now, err := currentLibraryRoot(j.root)
-	return err == nil && j.trust.matches(now)
+	return trustedLibraryDescendant(j.root, j.trust, j.art)
 }
 
 type thumbnailTask struct {

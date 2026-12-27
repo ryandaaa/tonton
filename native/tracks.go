@@ -175,8 +175,22 @@ func (a *app) loadSidecar(path string) {
 	if a.advanced() != nil {
 		exts = []string{".ass", ".ssa", ".srt", ".vtt"}
 	}
+	root, trust := a.libraryRootTrust(path)
+	if root != "" && !trustedLibraryDescendant(root, trust, path) {
+		return
+	}
 	for _, ext := range exts {
-		if a.loadSubtitle(stem+ext) == nil {
+		sidecar := stem + ext
+		// Only regular exact-name companions are automatically opened;
+		// an explicitly chosen subtitle is a separate user action.
+		info, e := os.Lstat(sidecar)
+		if e != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		if root != "" && !trustedLibraryDescendant(root, trust, sidecar) {
+			continue
+		}
+		if a.loadSubtitle(sidecar) == nil {
 			return
 		}
 	}

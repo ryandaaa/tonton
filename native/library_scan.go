@@ -21,6 +21,8 @@ var errLibraryLimit = errors.New("Library scan reached its safety limit; the pre
 
 type scanCandidate struct {
 	key, path string
+	root      string
+	trust     libraryRootRecord
 	info      os.FileInfo
 	signature videoSignature
 }
@@ -59,6 +61,9 @@ func candidateFor(key, path string, info os.FileInfo) scanCandidate {
 }
 
 func (c scanCandidate) stillCurrent() bool {
+	if c.root != "" && !trustedLibraryDescendant(c.root, c.trust, c.key) {
+		return false
+	}
 	info, e := os.Lstat(c.path)
 	if e != nil || !info.Mode().IsRegular() || !sameVideoFile(c.info, info) {
 		return false
@@ -229,7 +234,9 @@ func (s libraryScanner) scan(ctx context.Context, sources librarySources, prior 
 				if candidates > s.maxItems {
 					return errLibraryLimit
 				}
-				found = append(found, candidateFor(key, path, info))
+				candidate := candidateFor(key, path, info)
+				candidate.root, candidate.trust = root, now
+				found = append(found, candidate)
 				return nil
 			})
 		}
@@ -312,7 +319,18 @@ func (s libraryScanner) scan(ctx context.Context, sources librarySources, prior 
 			result.err = errLibraryLimit
 			return result
 		}
-		explicit = append(explicit, candidateFor(key, key, info))
+		candidate := candidateFor(key, key, info)
+		for root, trust := range next.Roots {
+			if len(root) > len(candidate.root) && pathWithinRoot(root, key) {
+				candidate.root, candidate.trust = root, trust
+			}
+		}
+		if candidate.root != "" && !trustedLibraryDescendant(candidate.root, candidate.trust, key) {
+			markOffline(key)
+			retain(key)
+			continue
+		}
+		explicit = append(explicit, candidate)
 	}
 	preview(explicit, "", libraryRootRecord{})
 	rows, probed, reused := s.probe(ctx, explicit, prior, next, dir, retryIncomplete)

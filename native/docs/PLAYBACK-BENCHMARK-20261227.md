@@ -114,3 +114,14 @@ A later fresh-process series ran both Advanced renderers under shared cloud load
 | 1080p | EGL llvmpipe | 1621 | 541 / 1000 / 1065 | 40.57 | 242.7 |
 
 All four reported zero native decoder/output drops during this seek series. This reinforces avoiding software EGL in automatic mode; it is not evidence against GPU OpenGL on a physical device. The software renderer typically opened sooner than the earlier snapshot, but timing variance prevents claiming a consistent speedup.
+
+## C10 actual native Wayland window
+
+[Hosted C10 system job](https://github.com/ryandaaa/tonton/actions/runs/52062490180) used the extracted development package and a private Weston software compositor. Both modes used the same generated 720p/24fps fixture, fresh isolated profiles, around eight seconds of steady playback, and libmpv software output with null audio. This exercised actual native window rendering, not just the headless UI tester.
+
+| Mode | Wall s | Media progress s | Process CPU s | Peak RSS MiB | Rendered / consumed / replaced |
+|---|---:|---:|---:|---:|---:|
+| Event-driven notification | 8.085 | 8.083 | 15.60 | 162.4 | 194 / 194 / 0 |
+| 16 ms polling | 8.042 | 8.042 | 15.36 | 161.9 | 193 / 193 / 0 |
+
+Both had zero reported decoder/output drops. All delivered frames reached the UI. No measurable CPU or memory improvement is established by this one short software-compositor sample; event-driven delivery is retained for explicit coalesced frame/paused update semantics, not a speculative performance claim.

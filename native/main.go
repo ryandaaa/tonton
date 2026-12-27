@@ -297,7 +297,10 @@ func (a *app) openVideoChecked(k, path string, verify func() error, reject func(
 	// the candidate, leaving the existing decoder and state intact.
 	var changed error
 	if source != nil {
-		changed = verifyMediaSources(*source)
+		changed = a.validateLibraryPlaybackPath(k)
+		if changed == nil {
+			changed = verifyMediaSources(*source)
+		}
 	}
 	if changed == nil && verify != nil {
 		changed = verify()

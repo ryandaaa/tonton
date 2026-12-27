@@ -32,7 +32,13 @@ func readLibraryFile(path string, limit int64) ([]byte, error) {
 		return nil, e
 	}
 	defer root.Close()
-	name := filepath.Base(abs)
+	return readLibraryRelative(root, filepath.Base(abs), limit)
+}
+
+func readLibraryRelative(root *os.Root, name string, limit int64) ([]byte, error) {
+	if root == nil || !filepath.IsLocal(name) || limit < 0 {
+		return nil, os.ErrInvalid
+	}
 	before, e := root.Lstat(name)
 	if e != nil {
 		return nil, e
@@ -78,6 +84,42 @@ func readLibraryFile(path string, limit int64) ([]byte, error) {
 		return nil, errLibraryFileChanged
 	}
 	return b, nil
+}
+
+// Read sidecar artwork relative to the trusted selected directory handle,
+// rather than opening its possibly rearranged parent by pathname.
+func readIndexedLibraryFile(rootPath string, trust libraryRootRecord, logical string, limit int64) ([]byte, error) {
+	now, rel, err := resolveLibraryDescendant(rootPath, trust, logical)
+	if err != nil {
+		return nil, err
+	}
+	root, err := os.OpenRoot(now.Resolved)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	handle, err := root.Open(".")
+	if err != nil {
+		return nil, err
+	}
+	info, err := handle.Stat()
+	if err != nil || !info.IsDir() {
+		handle.Close()
+		return nil, errLibraryFileChanged
+	}
+	physical := physicalRootIdentity(handle, info)
+	handle.Close()
+	if now.Physical != "" && physical != now.Physical {
+		return nil, errLibraryFileChanged
+	}
+	data, err := readLibraryRelative(root, rel, limit)
+	if err != nil {
+		return nil, err
+	}
+	if !trustedLibraryDescendant(rootPath, now, logical) {
+		return nil, errLibraryFileChanged
+	}
+	return data, nil
 }
 
 // Atomic private replacement for disposable index/art data. Do not replace

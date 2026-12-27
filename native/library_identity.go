@@ -76,3 +76,34 @@ func currentLibraryRoot(path string) (libraryRootRecord, error) {
 	}
 	return libraryRootRecord{Resolved: resolved, Physical: sig}, nil
 }
+
+// Resolve a logical descendant against the user's selected directory.
+// The selected root itself may be a symlink, but nested symlinks were never
+// part of the inventory. Reject a directory rearrangement that changes the
+// logical descendant's resolved location, even when the root is unchanged.
+func resolveLibraryDescendant(root string, trust libraryRootRecord, logical string) (libraryRootRecord, string, error) {
+	if !pathWithinRoot(root, logical) {
+		return libraryRootRecord{}, "", errLibraryFileChanged
+	}
+	rel, err := filepath.Rel(root, logical)
+	if err != nil || rel == "." || !filepath.IsLocal(rel) {
+		return libraryRootRecord{}, "", errLibraryFileChanged
+	}
+	now, err := currentLibraryRoot(root)
+	if err != nil || !trust.matches(now) {
+		return libraryRootRecord{}, "", errLibraryFileChanged
+	}
+	actual, err := filepath.EvalSymlinks(logical)
+	if err != nil {
+		return libraryRootRecord{}, "", errLibraryFileChanged
+	}
+	actual, err = filepath.Abs(actual)
+	if err != nil || !sourcePathEqual(actual, filepath.Join(now.Resolved, rel)) {
+		return libraryRootRecord{}, "", errLibraryFileChanged
+	}
+	return now, rel, nil
+}
+func trustedLibraryDescendant(root string, trust libraryRootRecord, logical string) bool {
+	_, _, err := resolveLibraryDescendant(root, trust, logical)
+	return err == nil
+}
