@@ -56,6 +56,8 @@ type state struct {
 type app struct {
 	filter, retry, temp, pending string
 	trackCancel                  context.CancelFunc
+	watchCancel                  context.CancelFunc
+	watchPending                 bool
 	trackID                      uint64
 	audioPath, subtitlePath      string
 	cues                         []subtitleCue
@@ -94,6 +96,7 @@ func newApp(dir string) *app {
 	if a.Zoom != 0 && (a.Zoom < .75 || a.Zoom > 2) {
 		a.Zoom = 0
 	}
+	a.loadIndex()
 	if len(a.Names) > 0 {
 		a.collection = a.Names[0]
 	}
@@ -146,6 +149,7 @@ func main() {
 				a.win.Invalidate()
 			}
 		})
+		a.watchLibrary()
 		a.refresh()
 	})
 	if e := mygo.App.Run(); e != nil {
@@ -155,6 +159,11 @@ func main() {
 		a.cancel()
 		os.Remove(a.pending)
 	}
+	if a.watchCancel != nil {
+		a.watchCancel()
+		a.watchCancel = nil
+	}
+	a.watchPending = false
 	a.stop()
 	a.save()
 }
@@ -216,6 +225,7 @@ func (a *app) choose(dir bool) {
 	}
 	if len(paths) > 0 {
 		a.save()
+		a.watchLibrary()
 		a.refresh()
 	}
 }
@@ -341,6 +351,9 @@ func (a *app) refresh() {
 				}
 			}
 			slices.SortStableFunc(a.paths, func(x, y string) int { return cmpStamp(a.items[x], a.items[y]) })
+			if err := a.saveIndex(); err != nil {
+				fmt.Fprintln(os.Stderr, "tonton: save index:", err)
+			}
 			if a.win != nil {
 				a.win.Invalidate()
 			}
@@ -438,4 +451,10 @@ func (a *app) stop() {
 	}
 	a.p = nil
 	a.save()
+	if a.watchPending {
+		a.watchPending = false
+		if a.win != nil {
+			a.refresh()
+		}
+	}
 }

@@ -98,6 +98,7 @@ func (s screen) settings() {
 					a.Roots = remove(a.Roots, path)
 					a.Files = remove(a.Files, path)
 					a.save()
+					a.watchLibrary()
 					a.refresh()
 				})
 			})

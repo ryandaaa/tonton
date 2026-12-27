@@ -1,0 +1,103 @@
+--- a/ui/engine_video.go
++++ b/ui/engine_video.go
+@@ -244,3 +244,11 @@
+ 		v.hold(false)
+ 	}
+ }
++
++// TrackController gives access to optional media track controls.
++func (p *VideoPlayer) TrackController() any {
++	if p.eng == nil || p.eng.closed {
++		return nil
++	}
++	return p.eng.e
++}
+--- a/ui/video/gst_linux.go
++++ b/ui/video/gst_linux.go
+@@ -77,6 +77,7 @@
+ 	gValueInit               func(v *gValue, t uintptr) *gValue
+ 	gValueUnset              func(v *gValue)
+ 	gValueSetString          func(v *gValue, s string)
++	gValueSetInt             func(v *gValue, n int32)
+ 	gValueSetObject          func(v *gValue, obj uintptr)
+ 	gValueSetDouble          func(v *gValue, d float64)
+ 	gValueSetBoolean         func(v *gValue, b bool)
+@@ -221,6 +222,7 @@
+ 		purego.RegisterLibFunc(&gValueInit, gobject, "g_value_init")
+ 		purego.RegisterLibFunc(&gValueUnset, gobject, "g_value_unset")
+ 		purego.RegisterLibFunc(&gValueSetString, gobject, "g_value_set_string")
++		purego.RegisterLibFunc(&gValueSetInt, gobject, "g_value_set_int")
+ 		purego.RegisterLibFunc(&gValueSetObject, gobject, "g_value_set_object")
+ 		purego.RegisterLibFunc(&gValueSetDouble, gobject, "g_value_set_double")
+ 		purego.RegisterLibFunc(&gValueSetBoolean, gobject, "g_value_set_boolean")
+@@ -939,3 +941,70 @@
+ 		e.memfd = -1
+ 	}
+ }
++
++// TrackCount reports the number of streams known after preroll.
++func (e *gstEngine) TrackCount(kind string) int {
++	property := ""
++	switch kind {
++	case "audio":
++		property = "n-audio"
++	case "subtitle":
++		property = "n-text"
++	default:
++		return 0
++	}
++	e.mu.Lock()
++	defer e.mu.Unlock()
++	if e.closed {
++		return 0
++	}
++	var v gValue
++	gValueInit(&v, gTypeInt)
++	gObjectGetProperty(e.pipe, property, &v)
++	n := gValueGetInt(&v)
++	gValueUnset(&v)
++	return int(n)
++}
++
++// SelectTrack selects a zero-based stream, or -1 to disable it.
++func (e *gstEngine) SelectTrack(kind string, index int) bool {
++	property := ""
++	switch kind {
++	case "audio":
++		property = "current-audio"
++	case "subtitle":
++		property = "current-text"
++	default:
++		return false
++	}
++	e.mu.Lock()
++	defer e.mu.Unlock()
++	if e.closed || index < -1 {
++		return false
++	}
++	setProperty(e.pipe, property, gTypeInt, func(v *gValue) { gValueSetInt(v, int32(index)) })
++	return true
++}
++
++func (e *gstEngine) CurrentTrack(kind string) int {
++	property := ""
++	switch kind {
++	case "audio":
++		property = "current-audio"
++	case "subtitle":
++		property = "current-text"
++	default:
++		return -2
++	}
++	e.mu.Lock()
++	defer e.mu.Unlock()
++	if e.closed {
++		return -2
++	}
++	var v gValue
++	gValueInit(&v, gTypeInt)
++	gObjectGetProperty(e.pipe, property, &v)
++	n := gValueGetInt(&v)
++	gValueUnset(&v)
++	return int(n)
++}

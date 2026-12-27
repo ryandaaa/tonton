@@ -1,0 +1,83 @@
+package main
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+)
+
+type trackControl interface {
+	TrackCount(string) int
+	CurrentTrack(string) int
+	SelectTrack(string, int) bool
+}
+
+func TestTrackPrototype(t *testing.T) {
+	if os.Getenv("MEDIA") == "" {
+		t.Skip()
+	}
+	d := t.TempDir()
+	sub := filepath.Join(d, "subtitle.srt")
+	if err := os.WriteFile(sub, []byte("1\n00:00:00,100 --> 00:00:03,000\nFirst\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(d, "multi.mkv")
+	cmd := exec.Command("ffmpeg", "-loglevel", "error",
+		"-f", "lavfi", "-i", "testsrc2=size=160x90:rate=12",
+		"-f", "lavfi", "-i", "sine=frequency=440",
+		"-f", "lavfi", "-i", "sine=frequency=880",
+		"-i", sub,
+		"-map", "0:v", "-map", "1:a", "-map", "2:a", "-map", "3:s",
+		"-t", "4", "-c:v", "libx264", "-c:a", "aac", "-c:s", "srt", file)
+	if b, e := cmd.CombinedOutput(); e != nil {
+		t.Fatal(string(b), e)
+	}
+	a := newApp(d)
+	a.items[file] = identify(file)
+	a.play(file)
+	if a.p == nil {
+		t.Fatal(a.notice)
+	}
+	defer a.stop()
+	tt := ui.NewTester(a.view, 800, 560)
+	for i := 0; i < 120 && !a.loaded; i++ {
+		tt.Advance(10 * time.Millisecond)
+		time.Sleep(30 * time.Millisecond)
+	}
+	if !a.loaded {
+		t.Fatal("not ready")
+	}
+	ctrl, ok := a.p.TrackController().(trackControl)
+	if !ok {
+		t.Fatal("track interface unavailable")
+	}
+	if count := ctrl.TrackCount("audio"); count != 2 {
+		t.Fatalf("audio tracks %d", count)
+	}
+	if count := ctrl.TrackCount("subtitle"); count != 1 {
+		t.Fatalf("subtitle tracks %d", count)
+	}
+	if !ctrl.SelectTrack("audio", 1) || !ctrl.SelectTrack("subtitle", 0) {
+		t.Fatal("selection failed")
+	}
+	if got := ctrl.CurrentTrack("audio"); got != 1 {
+		t.Fatalf("audio choice %d", got)
+	}
+	if got := ctrl.CurrentTrack("subtitle"); got != 0 {
+		t.Fatalf("subtitle choice %d", got)
+	}
+	for i := 0; i < 20; i++ {
+		tt.Advance(10 * time.Millisecond)
+		time.Sleep(20 * time.Millisecond)
+		if a.p == nil {
+			t.Fatalf("player exited: %s", a.notice)
+		}
+		if a.p.Err() != nil {
+			t.Fatal(a.p.Err())
+		}
+	}
+}

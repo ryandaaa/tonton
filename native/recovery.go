@@ -7,7 +7,32 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 )
+
+func playbackFailure(k string, err error) (string, bool) {
+	if k == "" {
+		return "Stream unavailable. Check the address and connection.", false
+	}
+	if _, statErr := os.Stat(k); statErr != nil {
+		if os.IsNotExist(statErr) {
+			return "File not found: " + filepath.Base(k), false
+		}
+		if os.IsPermission(statErr) {
+			return "Cannot read file: permission denied.", false
+		}
+		return "Cannot access file: " + statErr.Error(), false
+	}
+	message := strings.ToLower(err.Error())
+	switch {
+	case strings.Contains(message, "decoder") || strings.Contains(message, "codec"):
+		return "A decoder is missing or cannot play this video.", true
+	case strings.Contains(message, "permission denied"):
+		return "Cannot read file: permission denied.", false
+	default:
+		return "Playback failed: " + filepath.Base(k), true
+	}
+}
 
 func (a *app) failed(k string, e error) {
 	if k != "" {
@@ -15,15 +40,13 @@ func (a *app) failed(k string, e error) {
 	}
 	a.queue = nil
 	a.retry = ""
-	if k == "" {
-		a.notice = "Stream unavailable. Check the address or try another source."
-		return
-	}
-	a.notice = "Cannot play " + filepath.Base(k)
-	if a.temp == "" {
+	var retry bool
+	a.notice, retry = playbackFailure(k, e)
+	if retry && a.temp == "" {
 		a.retry = k
-	} else {
-		a.notice = "This video could not be decoded even after conversion."
+	}
+	if a.temp != "" {
+		a.notice = "The temporary compatibility copy could not be played."
 	}
 }
 
