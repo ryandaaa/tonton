@@ -36,11 +36,30 @@ func (s screen) icon(n string, fn func()) {
 	b.Children(func() { ui.Icon(s.c, icons[n]).Size(19, 19).TextColor(s.ink) })
 }
 func (s screen) btn(label string, fn func()) {
-	b := ui.Row(s.c.Key(label)).Height(38).Radius(10).Padding(0, 15).AlignSelf(ui.Start).Center().Label(label).Cursor(ui.CursorPointer).Focusable().OnClick(fn).Background(s.soft)
+	s.button(label, func(ui.Element) { fn() })
+}
+
+// button keeps the original styling while letting anchored actions use the
+// actual trigger geometry rather than a guessed offset from the window.
+func (s screen) button(label string, fn func(ui.Element)) {
+	b := ui.Row(s.c.Key(label)).Height(38).Radius(10).Padding(0, 15).AlignSelf(ui.Start).Center().Label(label).Cursor(ui.CursorPointer).Focusable().Background(s.soft)
+	b.OnClick(func() { fn(b) })
 	if b.Hovered() {
 		b.Background(s.mut.Mix(s.soft, .72))
 	}
 	b.Children(func() { s.txt(label, 14) })
+}
+
+func (s screen) popupButton(label, menu string) {
+	s.button(label, func(b ui.Element) {
+		r := b.Bounds()
+		x, y, over := b.PointerPosition()
+		if !over {
+			// Keyboard activation has no pointer position inside the trigger.
+			x, y = r.W/2, r.H/2
+		}
+		s.popup(menu, "", r.X+x, r.Y+y)
+	})
 }
 func (s screen) motionValue(b ui.Element, k string, on bool, d int) float32 {
 	var v float32

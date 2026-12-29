@@ -217,8 +217,8 @@ func (s screen) player() {
 						a.setPlayerVolume(a.Volume)
 					}
 					ui.Column(c).Grow(1)
-					s.btn(fmt.Sprint(a.Rate, "×"), func() { a.popup("Playback tools", "", s.w-435, h-302) })
-					s.btn("Audio & subtitles", func() { a.popup("Audio & subtitles", "", s.w-290, h-390) })
+					s.popupButton(fmt.Sprint(a.Rate, "×"), "Playback tools")
+					s.popupButton("Audio & subtitles", "Audio & subtitles")
 					s.icon("Expand", func() { a.setFullscreen(!a.full) })
 				})
 			})

@@ -16,14 +16,22 @@ func (s screen) overlay(t, w, h float32) {
 	if a.menu == "Playback information" {
 		// Diagnostic data is a list, not an action menu; show the frame
 		// counters together when the available display height permits.
-		popupW, popupH = min(340, w-16), min(460, h-16)
+		popupW, popupH = 340, 460
 	}
-	box := ui.Column(c.Key("popup")).Absolute().Left(max(8, min(w-popupW-8, a.x))).Top(max(8, min(h-popupH-12, a.y))).Width(popupW).MaxHeight(popupH).Background(s.paper).Radius(12).Padding(8).Gap(4).Shadow(0, 5, 24, 0, ui.RGBA(0, 0, 0, .3)).Translate(0, -7*(1-t)).Opacity(t)
+	place := anchoredPopup(w, h, a.x, a.y, popupW, popupH)
+	box := ui.Column(c.Key("popup")).Absolute().Left(place.left).Width(place.width).MaxHeight(place.height).Label("Menu "+a.menu).Background(s.paper).Radius(12).Padding(8).Gap(4).Shadow(0, 5, 24, 0, ui.RGBA(0, 0, 0, .3)).Translate(0, -7*(1-t)).Opacity(t)
+	if place.above {
+		// Anchor the actual bottom of the box, not its maximum height.
+		// Short menus sit next to the click just like long/scrollable ones.
+		box.Bottom(place.inset)
+	} else {
+		box.Top(place.inset)
+	}
 	box.Children(func() {
 		if a.menu == "Stream URL" || a.menu == "New playlist" {
 			s.txt(a.menu, 17).Margin(6)
 		}
-		ui.Scroll(c.Key(a.menu)).MaxHeight(popupH - 22).Gap(1).Children(func() {
+		ui.Scroll(c.Key(a.menu)).MaxHeight(max(1, place.height-22)).Gap(1).Children(func() {
 			item := func(label string, fn func()) { s.menuRow(label, func() { a.opened = false; fn(); a.save() }) }
 			switch a.menu {
 			case "Add video":
